@@ -2,6 +2,9 @@
 //   member: {name, active, order}          active is false once a temporary member has left
 //   day:    {date, present: [memberId], driver: memberId | null, note}
 
+// One car takes at most this many people on a driving day.
+export const MAX_POOL = 4;
+
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isName = s => typeof s === 'string' && s.trim() !== '' && s.length <= 60;
 
@@ -11,7 +14,7 @@ export function validRecord(r) {
   if (r.type === 'member') return isName(r.name) && typeof r.active === 'boolean' && Number.isFinite(r.order);
   if (r.type === 'day') {
     return isDate(r.date) && r.id === `day:${r.date}` && Array.isArray(r.present) && r.present.every(p => typeof p === 'string')
-      && new Set(r.present).size === r.present.length && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string';
+      && new Set(r.present).size === r.present.length && r.present.length <= MAX_POOL && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string';
   }
   return false;
 }
@@ -78,14 +81,14 @@ export function queue(records, present, date = '9999-12-31') {
   return [...stats.values()].sort((a, b) => a.last.localeCompare(b.last) || a.rank - b.rank);
 }
 
-// Groups worth showing: every combination of two or more current members, plus any group used before.
+// Groups worth showing: every combination of two to MAX_POOL current members, plus any group used before.
 export function groups(records) {
   const active = members(records).filter(m => m.active).map(m => m.id);
   const out = new Map();
   if (active.length <= 5) {
     for (let mask = 1; mask < 1 << active.length; mask++) {
       const ids = active.filter((_, i) => mask & (1 << i));
-      if (ids.length >= 2) out.set(groupKey(ids), ids);
+      if (ids.length >= 2 && ids.length <= MAX_POOL) out.set(groupKey(ids), ids);
     }
   }
   for (const d of days(records)) if (d.present.length >= 2) out.set(groupKey(d.present), d.present);

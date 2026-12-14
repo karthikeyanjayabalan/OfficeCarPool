@@ -1,4 +1,4 @@
-import { days, groupKey, groupOf, groups, members, merge, parseData, put, queue, serialize, toCsv } from './core.js';
+import { MAX_POOL, days, groupKey, groupOf, groups, members, merge, parseData, put, queue, serialize, toCsv } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -66,7 +66,9 @@ function commit(...changes) {
 /* ---------- day ---------- */
 function freshDraft() {
   const saved = dayRecord(date);
-  const present = saved ? saved.present : members(records).filter(m => m.active).map(m => m.id);
+  const active = members(records).filter(m => m.active).map(m => m.id);
+  // Start with everyone ticked, unless that is more than one car takes.
+  const present = saved ? saved.present : active.length <= MAX_POOL ? active : [];
   return { date, present: new Set(present), driver: saved?.driver ?? null, note: saved?.note ?? '' };
 }
 
@@ -97,7 +99,14 @@ function renderDay() {
 
   // Current members, plus anyone recorded that day who has since left.
   const shown = all.filter(m => m.active || draft.present.has(m.id));
-  $('#present').replaceChildren(...shown.map(m => choice('checkbox', 'present', m.id, draft.present.has(m.id), m.name, m.active ? '' : 'Left')));
+  const full = draft.present.size >= MAX_POOL;
+  $('#present').replaceChildren(...shown.map(m => {
+    const box = choice('checkbox', 'present', m.id, draft.present.has(m.id), m.name, m.active ? '' : 'Left');
+    box.querySelector('input').disabled = full && !draft.present.has(m.id);
+    return box;
+  }));
+  $('#pool-limit').textContent = full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
+    : shown.length > MAX_POOL ? `Tick up to ${MAX_POOL} people.` : '';
 
   const present = [...draft.present];
   const result = $('#result');
@@ -125,6 +134,7 @@ function renderDay() {
 $('#day-form').addEventListener('change', ev => {
   const input = ev.target;
   if (input.name === 'present') {
+    if (input.checked && draft.present.size >= MAX_POOL) { input.checked = false; return; }
     input.checked ? draft.present.add(input.value) : draft.present.delete(input.value);
     draft.driver = null; // a new group starts from its own rotation
   }
@@ -135,6 +145,8 @@ $('#day-form').elements.note.oninput = ev => { draft.note = ev.target.value; };
 $('#day-form').onsubmit = ev => {
   ev.preventDefault();
   const present = groupOf(records, draft.present);
+  if (present.length > MAX_POOL) { $('#day-form .error').textContent = `Only ${MAX_POOL} people fit in the car pool. Untick someone.`; return; }
+  $('#day-form .error').textContent = '';
   const driver = present.length < 2 ? null : draft.driver ?? queue(records, present, date)[0].id;
   try {
     commit({ id: `day:${date}`, type: 'day', date, present, driver, note: draft.note.trim() });

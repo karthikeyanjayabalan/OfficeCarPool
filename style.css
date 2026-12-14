@@ -51,6 +51,9 @@ legend { font-weight: 600; padding: 0; margin-bottom: .5rem; }
 .choice { display: flex; align-items: center; gap: .6rem; min-height: 48px; padding: .4rem .75rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .choice:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .choice input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); flex: none; }
+.choice:has(input:disabled) { opacity: .5; cursor: default; }
+.limit { margin-top: .5rem; }
+.limit:empty { display: none; }
 .choice span { min-width: 0; overflow-wrap: anywhere; }
 .choice small { display: block; color: var(--muted); font-size: .8rem; }
 .result { background: var(--bg); border-radius: 10px; padding: .85rem 1rem; display: grid; gap: .2rem; }

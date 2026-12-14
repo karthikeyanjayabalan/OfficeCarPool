@@ -115,3 +115,14 @@ test('damaged remote data is never overwritten, and public repositories are refu
   fakeGitHub({ isPrivate: false });
   await assert.rejects(checkRepo(config), /public/);
 });
+
+test('a driving day holds at most 4 people, and groups never exceed 4', async () => {
+  const { MAX_POOL } = await import('../js/core.js');
+  assert.equal(MAX_POOL, 4);
+  let r = [member('d', 'D', 4), member('e', 'E', 5)].reduce((all, m) => put(all, m), team());
+  assert.ok(groups(r).every(g => g.ids.length >= 2 && g.ids.length <= 4));
+  assert.equal(groups(r).length, 25); // 10 pairs + 10 threes + 5 fours from 5 people
+  r = record(r, day('2026-12-07', ['a', 'b', 'c', 'd'], 'd'));
+  assert.equal(Object.keys(parseData(serialize(r))).length, Object.keys(r).length);
+  assert.throws(() => parseData(serialize(record(r, day('2026-12-08', ['a', 'b', 'c', 'd', 'e'], 'a')))), /damaged/);
+});

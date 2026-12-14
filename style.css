@@ -52,6 +52,8 @@ legend { font-weight: 600; padding: 0; margin-bottom: .5rem; }
 .choice:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .choice input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); flex: none; }
 .choice:has(input:disabled) { opacity: .5; cursor: default; }
+.choice.holiday { border-style: dashed; }
+.choice.holiday:has(input:checked) { border-style: solid; border-color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
 .limit { margin-top: .5rem; }
 .limit:empty { display: none; }
 .choice span { min-width: 0; overflow-wrap: anywhere; }

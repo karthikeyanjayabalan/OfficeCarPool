@@ -1,6 +1,6 @@
 // Pure data logic. Every synced item is a record: {id, type, updatedAt, deleted?, ...}.
 //   member: {name, active, order}          active is false once a temporary member has left
-//   day:    {date, present: [memberId], driver: memberId | null, note}
+//   day:    {date, present: [memberId], driver: memberId | null, note, holiday?}   a holiday has nobody present
 
 // One car takes at most this many people on a driving day.
 export const MAX_POOL = 4;
@@ -14,7 +14,8 @@ export function validRecord(r) {
   if (r.type === 'member') return isName(r.name) && typeof r.active === 'boolean' && Number.isFinite(r.order);
   if (r.type === 'day') {
     return isDate(r.date) && r.id === `day:${r.date}` && Array.isArray(r.present) && r.present.every(p => typeof p === 'string')
-      && new Set(r.present).size === r.present.length && r.present.length <= MAX_POOL && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string';
+      && new Set(r.present).size === r.present.length && r.present.length <= MAX_POOL && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string'
+      && (r.holiday === undefined || (r.holiday === true && !r.present.length && r.driver === null));
   }
   return false;
 }
@@ -110,6 +111,6 @@ function csv(rows) {
 
 export function toCsv(records) {
   const name = Object.fromEntries(members(records).map(m => [m.id, m.name]));
-  const rows = days(records).reverse().map(d => [d.date, groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
+  const rows = days(records).reverse().map(d => [d.date, d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
   return csv([['Date', 'Present', 'Driver', 'Note'], ...rows]);
 }

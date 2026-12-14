@@ -126,3 +126,12 @@ test('a driving day holds at most 4 people, and groups never exceed 4', async ()
   assert.equal(Object.keys(parseData(serialize(r))).length, Object.keys(r).length);
   assert.throws(() => parseData(serialize(record(r, day('2026-12-08', ['a', 'b', 'c', 'd', 'e'], 'a')))), /damaged/);
 });
+
+test('a holiday is recorded with nobody present and moves no rotation', () => {
+  const holiday = date => ({ ...day(date, [], null), holiday: true });
+  const r = record(team(), day('2026-12-07', ['a', 'b', 'c'], 'a'), holiday('2026-12-08'));
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-09'), ['b', 'c', 'a']);
+  assert.deepEqual(parseData(serialize(r)), r);
+  assert.match(toCsv(r), /2026-12-08,Holiday,,/);
+  assert.throws(() => parseData(serialize(record(team(), { ...day('2026-12-09', ['a', 'b'], 'a'), holiday: true }))), /damaged/);
+});

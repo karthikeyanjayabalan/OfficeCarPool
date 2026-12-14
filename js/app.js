@@ -11,7 +11,7 @@ let records = stored ? parseData(stored) : {};
 let github = JSON.parse(localStorage.getItem(GITHUB_KEY) ?? 'null');
 let tab = ['groups', 'history'].includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'day';
 let date = nearestWeekday(localDate());
-let draft = null; // unsaved choices for the day on screen: {date, present: Set, driver}
+let draft = null; // unsaved choices for the day on screen: {date, present: Set, driver, note, holiday}
 
 /* ---------- dates ---------- */
 function localDate(d = new Date()) {
@@ -69,7 +69,7 @@ function freshDraft() {
   const active = members(records).filter(m => m.active).map(m => m.id);
   // Start with everyone ticked, unless that is more than one car takes.
   const present = saved ? saved.present : active.length <= MAX_POOL ? active : [];
-  return { date, present: new Set(present), driver: saved?.driver ?? null, note: saved?.note ?? '' };
+  return { date, present: new Set(present), driver: saved?.driver ?? null, note: saved?.note ?? '', holiday: !!saved?.holiday };
 }
 
 function choice(type, name, value, checked, label, extra = '') {
@@ -95,23 +95,27 @@ function renderDay() {
   const status = $('#day-status');
   status.className = `status ${saved ? 'saved' : ''}`;
   status.textContent = !saved ? 'Not recorded yet'
-    : saved.driver ? `Saved: ${nameOf(saved.driver)} drove` : 'Saved: no car pool';
+    : saved.holiday ? 'Saved: holiday' : saved.driver ? `Saved: ${nameOf(saved.driver)} drove` : 'Saved: no car pool';
 
   // Current members, plus anyone recorded that day who has since left.
   const shown = all.filter(m => m.active || draft.present.has(m.id));
   const full = draft.present.size >= MAX_POOL;
   $('#present').replaceChildren(...shown.map(m => {
     const box = choice('checkbox', 'present', m.id, draft.present.has(m.id), m.name, m.active ? '' : 'Left');
-    box.querySelector('input').disabled = full && !draft.present.has(m.id);
+    box.querySelector('input').disabled = draft.holiday || (full && !draft.present.has(m.id));
     return box;
   }));
-  $('#pool-limit').textContent = full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
+  const holiday = choice('checkbox', 'holiday', 'yes', draft.holiday, 'Holiday', 'Office closed');
+  holiday.classList.add('holiday');
+  $('#present').append(holiday);
+  $('#pool-limit').textContent = draft.holiday ? '' : full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
     : shown.length > MAX_POOL ? `Tick up to ${MAX_POOL} people.` : '';
 
   const present = [...draft.present];
   const result = $('#result');
-  $('#driver-box').hidden = present.length < 2;
-  if (present.length === 0) result.replaceChildren(el('p', 'muted', 'Nobody is in the office. Save to record it.'));
+  $('#driver-box').hidden = draft.holiday || present.length < 2;
+  if (draft.holiday) result.replaceChildren(el('p', 'next', 'Holiday'), el('p', 'muted', 'No car pool today. No rotation moves. Save to record it.'));
+  else if (present.length === 0) result.replaceChildren(el('p', 'muted', 'Nobody is in the office. Save to record it.'));
   else if (present.length === 1) result.replaceChildren(el('p', 'muted', `Only ${nameOf(present[0])} is in, so no car pool. Save to record it.`));
   else {
     const q = queue(records, present, date);
@@ -139,6 +143,13 @@ $('#day-form').addEventListener('change', ev => {
     draft.driver = null; // a new group starts from its own rotation
   }
   if (input.name === 'driver') draft.driver = input.value;
+  if (input.name === 'holiday') {
+    draft.holiday = input.checked;
+    draft.driver = null;
+    // Untick everyone for a holiday; unticking Holiday brings back the usual members.
+    const active = members(records).filter(m => m.active).map(m => m.id);
+    draft.present = new Set(input.checked || active.length > MAX_POOL ? [] : active);
+  }
   renderDay();
 });
 $('#day-form').elements.note.oninput = ev => { draft.note = ev.target.value; };
@@ -149,7 +160,8 @@ $('#day-form').onsubmit = ev => {
   $('#day-form .error').textContent = '';
   const driver = present.length < 2 ? null : draft.driver ?? queue(records, present, date)[0].id;
   try {
-    commit({ id: `day:${date}`, type: 'day', date, present, driver, note: draft.note.trim() });
+    const day = { id: `day:${date}`, type: 'day', date, present, driver, note: draft.note.trim() };
+    commit(draft.holiday ? { ...day, present: [], driver: null, holiday: true } : day);
   } catch {
     $('#day-form .error').textContent = 'Could not save: this browser is out of storage.';
     return;
@@ -196,9 +208,9 @@ function renderHistory() {
   $('#export').disabled = !list.length;
   $('#history-list').replaceChildren(...list.map(d => {
     const label = el('span', '', shortDate(d.date));
-    const what = d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
+    const what = d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
     label.append(el('small', '', [what, d.note].filter(Boolean).join(' · ')));
-    const right = el('span', 'right', d.driver ? nameOf(d.driver) : 'No car pool');
+    const right = el('span', 'right', d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) : 'No car pool');
     if (d.driver && queue(records, d.present, d.date)[0].id !== d.driver) right.append(el('small', 'badge', 'Swap'));
     const row = el('button', 'entry', label, right);
     row.type = 'button';

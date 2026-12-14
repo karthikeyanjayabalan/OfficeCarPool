@@ -1,4 +1,4 @@
-import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, merge, months, moveGroup, parseData, placed, put, queue, serialize, toCsv } from './core.js';
+import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, parseData, placed, put, queue, serialize, toCsv } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -126,7 +126,7 @@ function renderDay() {
       el('p', 'next', 'Next in rotation: ', el('strong', '', nameOf(q[0].id))),
       el('p', 'muted', `After that: ${then}`),
     );
-    if (driver !== q[0].id) result.append(el('p', 'swap', `Swap: ${nameOf(driver)} drives instead of ${nameOf(q[0].id)}.`));
+    if (isSwap(q, driver)) result.append(el('p', 'swap', `Swap: ${nameOf(driver)} drives instead of ${nameOf(q[0].id)}.`));
     $('#drivers').replaceChildren(...q.map(s => choice('radio', 'driver', s.id, s.id === driver, nameOf(s.id),
       s.id === q[0].id ? 'Next in rotation' : '')));
   }
@@ -259,7 +259,7 @@ function renderHistory() {
     const what = d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
     label.append(el('small', '', [what, d.note].filter(Boolean).join(' · ')));
     const right = el('span', 'right', d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) : 'No car pool');
-    if (d.driver && queue(records, d.present, d.date)[0].id !== d.driver) right.append(el('small', 'badge', 'Swap'));
+    if (isSwap(queue(records, d.present, d.date), d.driver)) right.append(el('small', 'badge', 'Swap'));
     const row = el('button', 'entry', label, right);
     row.type = 'button';
     row.onclick = () => { tab = 'day'; goTo(d.date); };

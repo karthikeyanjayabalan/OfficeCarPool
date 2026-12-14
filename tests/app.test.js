@@ -167,3 +167,17 @@ test('groups can be placed in any order, which is saved and synced', async () =>
   assert.deepEqual(parseData(serialize(r)), r);
   assert.throws(() => parseData(serialize(put(r, { id: 'layout:groups', type: 'layout', order: [1] }))), /damaged/);
 });
+
+test("someone's first drive in a group is never a swap, whatever order days are entered", async () => {
+  const { isSwap } = await import('../js/core.js');
+  // Entered newest first: Dec, then back to Oct 27, the group's first trip, which B drove.
+  let r = record(team(), day('2026-12-01', ['a', 'b'], 'a'), day('2026-10-27', ['a', 'b'], 'b'));
+  const swap = date => isSwap(queue(r, r[`day:${date}`].present, date), r[`day:${date}`].driver);
+  assert.equal(swap('2026-10-27'), false);
+  assert.equal(swap('2026-12-01'), false); // A's turn after B
+  r = record(r, day('2026-12-02', ['a', 'b'], 'a'));
+  assert.equal(swap('2026-12-02'), true); // B was due; A drove again
+  r = record(r, day('2026-11-03', ['a', 'b', 'c'], 'c'), day('2026-11-04', ['a', 'b', 'c'], 'b'));
+  assert.equal(swap('2026-11-03'), false);
+  assert.equal(swap('2026-11-04'), false); // B has not driven in ABC yet
+});

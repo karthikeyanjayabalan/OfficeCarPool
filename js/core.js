@@ -86,6 +86,12 @@ export function queue(records, present, date = '9999-12-31') {
   return [...stats.values()].sort((a, b) => a.last.localeCompare(b.last) || a.rank - b.rank);
 }
 
+// A swap is when someone drives out of turn. Until a person has driven in a group, the order
+// among people who have not is only joining order, so their first drive is never a swap.
+export function isSwap(q, driver) {
+  return !!driver && q[0]?.id !== driver && (q.find(s => s.id === driver)?.turns ?? 0) > 0;
+}
+
 // Groups worth showing: every combination of two to MAX_POOL current members, plus any group used before.
 export function groups(records) {
   const active = members(records).filter(m => m.active).map(m => m.id);

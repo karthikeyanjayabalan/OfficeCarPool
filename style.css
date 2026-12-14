@@ -70,8 +70,12 @@ legend { font-weight: 600; padding: 0; margin-bottom: .5rem; }
 /* groups */
 .intro { margin-bottom: .75rem; }
 .group + .group { margin-top: .75rem; }
-.group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem 1rem; margin-bottom: .5rem; }
+.group-head { display: flex; align-items: flex-start; gap: .75rem; margin-bottom: .5rem; }
+.group-title { flex: 1; min-width: 0; }
+.group-title .muted { display: block; }
 .group-head h3 { margin: 0; }
+.moves { display: flex; gap: .25rem; flex: none; }
+.moves button { width: 40px; padding: 0; }
 .order { margin: 0; padding: 0; list-style: none; counter-reset: n; }
 .order li { counter-increment: n; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem 1rem; padding: .55rem 0; border-top: 1px solid var(--line); }
 .order li > span:first-child::before { content: counter(n) '. '; color: var(--muted); }

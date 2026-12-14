@@ -1,9 +1,12 @@
 // Pure data logic. Every synced item is a record: {id, type, updatedAt, deleted?, ...}.
 //   member: {name, active, order}          active is false once a temporary member has left
 //   day:    {date, present: [memberId], driver: memberId | null, note, holiday?}   a holiday has nobody present
+//   layout: {id: 'layout:groups', order: [groupKey]}   the order the user placed the groups in
 
 // One car takes at most this many people on a driving day.
 export const MAX_POOL = 4;
+
+export const GROUP_ORDER = 'layout:groups';
 
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isName = s => typeof s === 'string' && s.trim() !== '' && s.length <= 60;
@@ -17,6 +20,7 @@ export function validRecord(r) {
       && new Set(r.present).size === r.present.length && r.present.length <= MAX_POOL && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string'
       && (r.holiday === undefined || (r.holiday === true && !r.present.length && r.driver === null));
   }
+  if (r.type === 'layout') return r.id === GROUP_ORDER && Array.isArray(r.order) && r.order.every(k => typeof k === 'string');
   return false;
 }
 
@@ -96,7 +100,21 @@ export function groups(records) {
   return [...out.values()].map(ids => {
     const trips = days(records).filter(d => d.driver && groupKey(d.present) === groupKey(ids));
     return { ids: groupOf(records, ids), trips: trips.length, last: trips[0]?.date ?? '' };
-  }).sort((a, b) => b.ids.length - a.ids.length || b.trips - a.trips);
+  }).sort((a, b) => placed(records, a.ids) - placed(records, b.ids) || b.ids.length - a.ids.length || b.trips - a.trips);
+}
+
+// Where the user placed a group; groups never placed go after, in the default order.
+export function placed(records, ids) {
+  const order = records[GROUP_ORDER]?.deleted ? [] : records[GROUP_ORDER]?.order ?? [];
+  const i = order.indexOf(groupKey(ids));
+  return i === -1 ? Infinity : i;
+}
+
+// The layout record after moving one group to a new position in the list shown.
+export function moveGroup(records, key, to) {
+  const keys = groups(records).map(g => groupKey(g.ids)).filter(k => k !== key);
+  keys.splice(Math.max(0, Math.min(to, keys.length)), 0, key);
+  return { id: GROUP_ORDER, type: 'layout', order: keys };
 }
 
 /* ---------- export ---------- */

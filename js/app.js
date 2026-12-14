@@ -1,4 +1,4 @@
-import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, merge, months, parseData, put, queue, serialize, toCsv } from './core.js';
+import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, merge, months, moveGroup, parseData, placed, put, queue, serialize, toCsv } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -190,12 +190,27 @@ function renderGroups() {
   const list = groups(records);
   $('#group-list').replaceChildren(...list.map(g => {
     const q = queue(records, g.ids);
-    const head = el('div', 'group-head', el('h3', '', groupName(g.ids)),
-      el('span', 'muted', g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet'));
+    const head = el('div', 'group-head', el('div', 'group-title', el('h3', '', groupName(g.ids)),
+      el('span', 'muted', g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet')));
     const order = el('ol', 'order', ...q.map((s, i) => el('li', i ? '' : 'first',
       el('span', '', nameOf(s.id), i ? '' : el('small', 'badge', 'Next')),
       el('span', 'muted', `${plural(s.turns, 'turn')}${s.last ? ` · last ${shortDate(s.last)}` : ''}`))));
-    return el('div', 'card group', head, order);
+    const key = groupKey(g.ids);
+    const move = (label, text, to, off) => {
+      const b = el('button', 'small move', text);
+      b.type = 'button';
+      b.disabled = off;
+      b.setAttribute('aria-label', `${label}: ${groupName(g.ids)}`);
+      b.onclick = () => { commit(moveGroup(records, key, to)); $(`#group-list [data-key="${key}"] .move:not(:disabled)`)?.focus(); };
+      return b;
+    };
+    const i = list.indexOf(g);
+    const moves = el('div', 'moves', move('Move to top', '⤒', 0, i === 0), move('Move up', '↑', i - 1, i === 0),
+      move('Move down', '↓', i + 1, i === list.length - 1));
+    head.append(moves);
+    const card = el('div', 'card group', head, order);
+    card.dataset.key = key;
+    return card;
   }));
   if (!list.length) $('#group-list').append(el('p', 'empty', 'Add at least two members in Settings to see groups.'));
 }
@@ -213,7 +228,7 @@ function filterOptions(all) {
   const groupsSeen = all.filter(d => dayKind(d) !== 'holiday' && dayKind(d) !== 'none')
     .map(d => groupOf(records, d.present))
     .filter((ids, i, list) => list.findIndex(o => groupKey(o) === groupKey(ids)) === i)
-    .sort((a, b) => b.length - a.length || count.get(groupKey(b)) - count.get(groupKey(a)));
+    .sort((a, b) => placed(records, a) - placed(records, b) || b.length - a.length || count.get(groupKey(b)) - count.get(groupKey(a)));
   const opts = [['all', `All days (${all.length})`]];
   for (const ids of groupsSeen) opts.push([groupKey(ids), `${groupName(ids)} (${count.get(groupKey(ids))})`]);
   if (count.get('holiday')) opts.push(['holiday', `Holidays (${count.get('holiday')})`]);

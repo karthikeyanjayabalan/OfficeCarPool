@@ -152,3 +152,18 @@ test('months with recorded days are listed newest first with counts', async () =
   assert.deepEqual(months(days(r)), [['2026-12', 2], ['2026-11', 1]]);
   assert.deepEqual(months([]), []);
 });
+
+test('groups can be placed in any order, which is saved and synced', async () => {
+  const { moveGroup, groupKey } = await import('../js/core.js');
+  let r = team();
+  const keys = () => groups(r).map(g => groupKey(g.ids));
+  assert.deepEqual(keys(), ['a+b+c', 'a+b', 'a+c', 'b+c']);
+  r = put(r, moveGroup(r, 'b+c', 0));
+  assert.deepEqual(keys(), ['b+c', 'a+b+c', 'a+b', 'a+c']);
+  r = put(r, moveGroup(r, 'a+b+c', 3));
+  assert.deepEqual(keys(), ['b+c', 'a+b', 'a+c', 'a+b+c']);
+  r = put(r, member('d', 'D', 4)); // new groups go after the placed ones
+  assert.deepEqual(keys().slice(0, 4), ['b+c', 'a+b', 'a+c', 'a+b+c']);
+  assert.deepEqual(parseData(serialize(r)), r);
+  assert.throws(() => parseData(serialize(put(r, { id: 'layout:groups', type: 'layout', order: [1] }))), /damaged/);
+});

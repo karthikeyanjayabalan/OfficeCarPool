@@ -118,3 +118,10 @@ export function toCsv(records, list = days(records)) {
   const rows = [...list].reverse().map(d => [d.date, d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
   return csv([['Date', 'Present', 'Driver', 'Note'], ...rows]);
 }
+
+// Months that have recorded days, newest first: [['2026-12', count], ...]
+export function months(dayList) {
+  const count = new Map();
+  for (const d of dayList) count.set(d.date.slice(0, 7), (count.get(d.date.slice(0, 7)) ?? 0) + 1);
+  return [...count].sort((a, b) => b[0].localeCompare(a[0]));
+}

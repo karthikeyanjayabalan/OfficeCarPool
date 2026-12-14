@@ -1,4 +1,4 @@
-import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, merge, parseData, put, queue, serialize, toCsv } from './core.js';
+import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, merge, months, parseData, put, queue, serialize, toCsv } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -202,6 +202,9 @@ function renderGroups() {
 
 /* ---------- history ---------- */
 let historyFilter = 'all';
+let historyMonth = 'all';
+const monthName = ym => new Date(`${ym}-01T12:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+const inMonth = () => days(records).filter(d => historyMonth === 'all' || d.date.startsWith(historyMonth));
 
 // Filter choices: every group with a recorded day (largest first), holidays, and days with no car pool.
 function filterOptions(all) {
@@ -217,14 +220,20 @@ function filterOptions(all) {
   if (count.get('none')) opts.push(['none', `No car pool (${count.get('none')})`]);
   return opts;
 }
-const shownDays = () => days(records).filter(d => historyFilter === 'all' || dayKind(d) === historyFilter);
+const shownDays = () => inMonth().filter(d => historyFilter === 'all' || dayKind(d) === historyFilter);
 
 function renderHistory() {
-  const all = days(records);
+  const everything = days(records);
+  const monthOpts = months(everything);
+  if (!monthOpts.some(([ym]) => ym === historyMonth)) historyMonth = 'all';
+  $('#history-month').replaceChildren(new Option(`All months (${everything.length})`, 'all', false, historyMonth === 'all'),
+    ...monthOpts.map(([ym, n]) => new Option(`${monthName(ym)} (${n})`, ym, false, ym === historyMonth)));
+  $('#history-month').disabled = !everything.length;
+  const all = inMonth();
   const opts = filterOptions(all);
   if (!opts.some(([key]) => key === historyFilter)) historyFilter = 'all'; // that kind of day no longer exists
   $('#history-filter').replaceChildren(...opts.map(([key, text]) => new Option(text, key, false, key === historyFilter)));
-  $('#history-filter').disabled = !all.length;
+  $('#history-filter').disabled = !everything.length;
   const list = shownDays();
   const trips = list.filter(d => d.driver).length;
   $('#history-count').textContent = historyFilter === 'holiday' ? plural(list.length, 'holiday')
@@ -241,15 +250,16 @@ function renderHistory() {
     row.onclick = () => { tab = 'day'; goTo(d.date); };
     return row;
   }));
-  if (!list.length) $('#history-list').append(el('p', 'empty', 'Nothing recorded yet. Days you save appear here.'));
+  if (!list.length) $('#history-list').append(el('p', 'empty', everything.length ? 'No days match this filter.' : 'Nothing recorded yet. Days you save appear here.'));
 }
 $('#history-filter').onchange = ev => { historyFilter = ev.target.value; renderHistory(); };
+$('#history-month').onchange = ev => { historyMonth = ev.target.value; renderHistory(); };
 $('#export').onclick = () => {
   const a = el('a');
   a.href = URL.createObjectURL(new Blob(['﻿', toCsv(records, shownDays())], { type: 'text/csv' }));
   const part = historyFilter === 'all' ? '' : historyFilter === 'holiday' ? '-holidays' : historyFilter === 'none' ? '-no-car-pool'
     : `-${groupOf(records, historyFilter.split('+')).map(nameOf).join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '')}`;
-  a.download = `carpool${part}-${localDate()}.csv`;
+  a.download = `carpool${historyMonth === 'all' ? '' : `-${historyMonth}`}${part}-${localDate()}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };

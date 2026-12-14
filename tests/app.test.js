@@ -145,3 +145,10 @@ test('days are filtered by group, holiday or no car pool, and export only those'
   const ab = days(r).filter(d => dayKind(d) === 'a+b');
   assert.equal(toCsv(r, ab), 'Date,Present,Driver,Note\r\n2026-12-07,A + B,A,\r\n2026-12-11,A + B,B,');
 });
+
+test('months with recorded days are listed newest first with counts', async () => {
+  const { months, days } = await import('../js/core.js');
+  const r = record(team(), day('2026-11-30', ['a', 'b'], 'a'), day('2026-12-01', ['a', 'b'], 'b'), day('2026-12-02', [], null));
+  assert.deepEqual(months(days(r)), [['2026-12', 2], ['2026-11', 1]]);
+  assert.deepEqual(months([]), []);
+});

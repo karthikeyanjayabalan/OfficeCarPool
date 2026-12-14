@@ -80,8 +80,8 @@ legend { font-weight: 600; padding: 0; margin-bottom: .5rem; }
 
 /* history */
 .list-head { margin-bottom: .5rem; }
-.filter { display: flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--muted); flex: 1; min-width: 0; }
-.filter select { flex: 1; min-width: 0; max-width: 320px; color: var(--ink); font-size: 16px; }
+.filter { display: flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--muted); flex: 1 1 140px; min-width: 0; }
+.filter select { flex: 1; min-width: 0; color: var(--ink); font-size: 16px; }
 .count { margin-bottom: .25rem; }
 .entry { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 1rem; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: .7rem .25rem; }
 .entry:hover { background: var(--surface); }

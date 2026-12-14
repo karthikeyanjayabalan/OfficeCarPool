@@ -124,3 +124,4 @@ dialog label input { width: 100%; font-size: 16px; }
 #day-table tbody tr:hover, #day-table tbody tr:focus { background: var(--track); outline: none; }
 #day-table .todo-row td { opacity: .55; font-style: italic; }
 #day-table .holiday-row td:nth-child(3) { font-weight: 600; }
+#day-table th + th, #day-table td + td { border-left: 1px solid var(--line); }

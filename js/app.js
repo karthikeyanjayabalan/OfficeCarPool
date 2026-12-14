@@ -211,6 +211,7 @@ function renderGroups() {
   $('#group-filter').disabled = !all.length;
   const list = inMonthList.filter(g => groupFilter === 'all' || groupKey(g.ids) === groupFilter);
   const filtered = groupMonth !== 'all' || groupFilter !== 'all';
+  $('#group-reset').hidden = !filtered;
   $('#group-note').textContent = groupMonth === 'all' ? ''
     : `Trips and turns are for ${monthName(groupMonth)}. Next in rotation is always as of today.`;
 
@@ -250,6 +251,7 @@ function renderGroups() {
 }
 $('#group-month').onchange = ev => { groupMonth = ev.target.value; renderGroups(); };
 $('#group-filter').onchange = ev => { groupFilter = ev.target.value; renderGroups(); };
+$('#group-reset').onclick = () => { groupMonth = 'all'; groupFilter = 'all'; renderGroups(); $('#group-month').focus(); };
 
 /* ---------- history ---------- */
 let historyFilter = 'all';
@@ -298,6 +300,7 @@ function renderHistory() {
   $('#history-filter').replaceChildren(...opts.map(([key, text]) => new Option(text, key, false, key === historyFilter)));
   $('#history-filter').disabled = !everything.length;
   const list = sorted(shownDays());
+  $('#history-reset').hidden = historyMonth === 'all' && historyFilter === 'all' && historySort === 'newest';
   $('#history-sort').replaceChildren(...Object.entries(SORTS).map(([k, t]) => new Option(t, k, false, k === historySort)));
   const trips = list.filter(d => d.driver).length;
   $('#history-count').textContent = historyFilter === 'holiday' ? plural(list.length, 'holiday')
@@ -318,6 +321,12 @@ function renderHistory() {
 }
 $('#history-filter').onchange = ev => { historyFilter = ev.target.value; renderHistory(); };
 $('#history-sort').onchange = ev => { historySort = ev.target.value; localStorage.setItem(SORT_KEY, historySort); renderHistory(); };
+$('#history-reset').onclick = () => {
+  historyMonth = 'all'; historyFilter = 'all'; historySort = 'newest';
+  localStorage.removeItem(SORT_KEY);
+  renderHistory();
+  $('#history-month').focus();
+};
 $('#history-month').onchange = ev => { historyMonth = ev.target.value; renderHistory(); };
 $('#export').onclick = () => {
   const a = el('a');

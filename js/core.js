@@ -109,8 +109,12 @@ function csv(rows) {
   return rows.map(r => r.map(cell).join(',')).join('\r\n');
 }
 
-export function toCsv(records) {
+// Which history filter a day belongs to: 'holiday', 'none' (fewer than two in), or its group key.
+export const dayKind = d => (d.holiday ? 'holiday' : d.present.length < 2 ? 'none' : groupKey(d.present));
+
+// list: the days to include, newest first (all days by default).
+export function toCsv(records, list = days(records)) {
   const name = Object.fromEntries(members(records).map(m => [m.id, m.name]));
-  const rows = days(records).reverse().map(d => [d.date, d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
+  const rows = [...list].reverse().map(d => [d.date, d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
   return csv([['Date', 'Present', 'Driver', 'Note'], ...rows]);
 }

@@ -135,3 +135,13 @@ test('a holiday is recorded with nobody present and moves no rotation', () => {
   assert.match(toCsv(r), /2026-12-08,Holiday,,/);
   assert.throws(() => parseData(serialize(record(team(), { ...day('2026-12-09', ['a', 'b'], 'a'), holiday: true }))), /damaged/);
 });
+
+test('days are filtered by group, holiday or no car pool, and export only those', async () => {
+  const { dayKind, days } = await import('../js/core.js');
+  const r = record(team(), day('2026-12-07', ['b', 'a'], 'a'), day('2026-12-08', ['a', 'b', 'c'], 'b'),
+    { ...day('2026-12-09', [], null), holiday: true }, day('2026-12-10', ['c'], null), day('2026-12-11', ['a', 'b'], 'b'));
+  const kinds = days(r).map(dayKind);
+  assert.deepEqual(kinds, ['a+b', 'none', 'holiday', 'a+b+c', 'a+b']);
+  const ab = days(r).filter(d => dayKind(d) === 'a+b');
+  assert.equal(toCsv(r, ab), 'Date,Present,Driver,Note\r\n2026-12-07,A + B,A,\r\n2026-12-11,A + B,B,');
+});

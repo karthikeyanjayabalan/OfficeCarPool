@@ -1,4 +1,4 @@
-import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, parseData, placed, put, queue, serialize, toCsv } from './core.js';
+import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, parseData, placed, put, queue, serialize, toCsv, unfilled } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -66,10 +66,14 @@ function commit(...changes) {
 /* ---------- day ---------- */
 function freshDraft() {
   const saved = dayRecord(date);
+  // A day not entered yet starts as "Yet to fill", with nobody ticked.
+  return { date, present: new Set(saved?.present ?? []), driver: saved?.driver ?? null, note: saved?.note ?? '',
+    holiday: !!saved?.holiday, unfilled: !saved };
+}
+// Everyone current, unless that is more than one car takes.
+function usualPresent() {
   const active = members(records).filter(m => m.active).map(m => m.id);
-  // Start with everyone ticked, unless that is more than one car takes.
-  const present = saved ? saved.present : active.length <= MAX_POOL ? active : [];
-  return { date, present: new Set(present), driver: saved?.driver ?? null, note: saved?.note ?? '', holiday: !!saved?.holiday };
+  return new Set(active.length <= MAX_POOL ? active : []);
 }
 
 function choice(type, name, value, checked, label, extra = '') {
@@ -94,7 +98,7 @@ function renderDay() {
 
   const status = $('#day-status');
   status.className = `status ${saved ? 'saved' : ''}`;
-  status.textContent = !saved ? 'Not recorded yet'
+  status.textContent = !saved ? 'Yet to fill'
     : saved.holiday ? 'Saved: holiday' : saved.driver ? `Saved: ${nameOf(saved.driver)} drove` : saved.present.length === 1 ? `Saved: no car pool · ${nameOf(saved.present[0])} drove alone` : 'Saved: no car pool';
 
   // Current members, plus anyone recorded that day who has since left.
@@ -107,14 +111,20 @@ function renderDay() {
   }));
   const holiday = choice('checkbox', 'holiday', 'yes', draft.holiday, 'Holiday', 'Office closed');
   holiday.classList.add('holiday');
-  $('#present').append(holiday);
+  const todo = choice('checkbox', 'unfilled', 'yes', draft.unfilled, 'Yet to fill', 'Not entered yet');
+  todo.classList.add('todo');
+  $('#present').append(holiday, todo);
   $('#pool-limit').textContent = draft.holiday ? '' : full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
     : shown.length > MAX_POOL ? `Tick up to ${MAX_POOL} people.` : '';
 
   const present = [...draft.present];
   const result = $('#result');
-  $('#driver-box').hidden = draft.holiday || present.length < 2;
-  if (draft.holiday) result.replaceChildren(el('p', 'next', 'Holiday'), el('p', 'muted', 'No car pool today. No rotation moves. Save to record it.'));
+  $('#driver-box').hidden = draft.unfilled || draft.holiday || present.length < 2;
+  $('#day-form [type=submit]').textContent = draft.unfilled && saved ? 'Save as yet to fill' : 'Save day';
+  $('#day-form [type=submit]').disabled = draft.unfilled && !saved;
+  if (draft.unfilled) result.replaceChildren(el('p', 'next', 'Yet to fill'),
+    el('p', 'muted', saved ? 'Saving removes what was recorded for this day.' : 'Tick who was in the office, or Holiday.'));
+  else if (draft.holiday) result.replaceChildren(el('p', 'next', 'Holiday'), el('p', 'muted', 'No car pool today. No rotation moves. Save to record it.'));
   else if (present.length === 0) result.replaceChildren(el('p', 'muted', 'Nobody is in the office. Save to record it.'));
   else if (present.length === 1) result.replaceChildren(el('p', 'muted', `Only ${nameOf(present[0])} is in, so no car pool. Save to record it.`));
   else {
@@ -141,20 +151,35 @@ $('#day-form').addEventListener('change', ev => {
     if (input.checked && draft.present.size >= MAX_POOL) { input.checked = false; return; }
     input.checked ? draft.present.add(input.value) : draft.present.delete(input.value);
     draft.driver = null; // a new group starts from its own rotation
+    draft.unfilled = false;
+  }
+  if (input.name === 'unfilled') {
+    draft.unfilled = input.checked;
+    draft.holiday = false;
+    draft.driver = null;
+    draft.present = input.checked ? new Set() : usualPresent();
   }
   if (input.name === 'driver') draft.driver = input.value;
   if (input.name === 'holiday') {
     draft.holiday = input.checked;
+    draft.unfilled = false;
     draft.driver = null;
     // Untick everyone for a holiday; unticking Holiday brings back the usual members.
-    const active = members(records).filter(m => m.active).map(m => m.id);
-    draft.present = new Set(input.checked || active.length > MAX_POOL ? [] : active);
+    draft.present = input.checked ? new Set() : usualPresent();
   }
   renderDay();
 });
 $('#day-form').elements.note.oninput = ev => { draft.note = ev.target.value; };
 $('#day-form').onsubmit = ev => {
   ev.preventDefault();
+  if (draft.unfilled) { // back to not entered
+    if (dayRecord(date) && confirm(`Remove what was recorded for ${longDate(date)} on all your devices?`)) {
+      commit({ id: `day:${date}`, type: 'day', deleted: true });
+      draft = null;
+      render();
+    }
+    return;
+  }
   const present = groupOf(records, draft.present);
   if (present.length > MAX_POOL) { $('#day-form .error').textContent = `Only ${MAX_POOL} people fit in the car pool. Untick someone.`; return; }
   $('#day-form .error').textContent = '';
@@ -269,7 +294,15 @@ function sorted(list) {
   return list;
 }
 const monthName = ym => new Date(`${ym}-01T12:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-const inMonth = () => days(records).filter(d => historyMonth === 'all' || d.date.startsWith(historyMonth));
+// Weekdays not entered yet, from 1 January of the first year with a record (or this year) to today.
+function missedDays() {
+  const today = localDate();
+  const first = days(records).at(-1)?.date ?? today;
+  return unfilled(records, `${(first < today ? first : today).slice(0, 4)}-01-01`, today);
+}
+// Recorded days, plus missed weekdays when "Yet to fill" is chosen; they are left out of "All days".
+const historyDays = () => (historyFilter === 'unfilled' ? missedDays() : days(records));
+const inMonth = () => historyDays().filter(d => historyMonth === 'all' || d.date.startsWith(historyMonth));
 
 // Filter choices: every group with a recorded day (largest first), holidays, and days with no car pool.
 function filterOptions(all) {
@@ -283,18 +316,21 @@ function filterOptions(all) {
   for (const ids of groupsSeen) opts.push([groupKey(ids), `${groupName(ids)} (${count.get(groupKey(ids))})`]);
   if (count.get('holiday')) opts.push(['holiday', `Holidays (${count.get('holiday')})`]);
   if (count.get('none')) opts.push(['none', `No car pool (${count.get('none')})`]);
+  const missed = missedDays().filter(d => historyMonth === 'all' || d.date.startsWith(historyMonth)).length;
+  if (missed) opts.push(['unfilled', `Yet to fill (${missed})`]);
   return opts;
 }
 const shownDays = () => inMonth().filter(d => historyFilter === 'all' || dayKind(d) === historyFilter);
 
 function renderHistory() {
   const everything = days(records);
-  const monthOpts = months(everything);
+  const shownAll = historyDays();
+  const monthOpts = months(shownAll);
   if (!monthOpts.some(([ym]) => ym === historyMonth)) historyMonth = 'all';
-  $('#history-month').replaceChildren(new Option(`All months (${everything.length})`, 'all', false, historyMonth === 'all'),
+  $('#history-month').replaceChildren(new Option(`All months (${shownAll.length})`, 'all', false, historyMonth === 'all'),
     ...monthOpts.map(([ym, n]) => new Option(`${monthName(ym)} (${n})`, ym, false, ym === historyMonth)));
   $('#history-month').disabled = !everything.length;
-  const all = inMonth();
+  const all = days(records).filter(d => historyMonth === 'all' || d.date.startsWith(historyMonth));
   const opts = filterOptions(all);
   if (!opts.some(([key]) => key === historyFilter)) historyFilter = 'all'; // that kind of day no longer exists
   $('#history-filter').replaceChildren(...opts.map(([key, text]) => new Option(text, key, false, key === historyFilter)));
@@ -304,13 +340,15 @@ function renderHistory() {
   $('#history-sort').replaceChildren(...Object.entries(SORTS).map(([k, t]) => new Option(t, k, false, k === historySort)));
   const trips = list.filter(d => d.driver).length;
   $('#history-count').textContent = historyFilter === 'holiday' ? plural(list.length, 'holiday')
+    : historyFilter === 'unfilled' ? `${plural(list.length, 'weekday')} not entered yet`
     : `${plural(list.length, 'day')} · ${plural(trips, 'trip')}`;
   $('#export').disabled = !list.length;
   $('#history-list').replaceChildren(...list.map(d => {
     const label = el('span', '', shortDate(d.date));
-    const what = d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
+    const what = d.unfilled ? 'Not entered yet' : d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
     label.append(el('small', '', [what, d.note].filter(Boolean).join(' · ')));
-    const right = el('span', 'right', d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) : d.present.length === 1 ? `No car pool · ${nameOf(d.present[0])}` : 'No car pool');
+    const right = el('span', 'right', d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) : d.present.length === 1 ? `No car pool · ${nameOf(d.present[0])}` : 'No car pool');
+    if (d.unfilled) right.classList.add('todo-label');
     if (isSwap(queue(records, d.present, d.date), d.driver)) right.append(el('small', 'badge', 'Swap'));
     const row = el('button', 'entry', label, right);
     row.type = 'button';
@@ -331,7 +369,7 @@ $('#history-month').onchange = ev => { historyMonth = ev.target.value; renderHis
 $('#export').onclick = () => {
   const a = el('a');
   a.href = URL.createObjectURL(new Blob(['﻿', toCsv(records, shownDays())], { type: 'text/csv' }));
-  const part = historyFilter === 'all' ? '' : historyFilter === 'holiday' ? '-holidays' : historyFilter === 'none' ? '-no-car-pool'
+  const part = historyFilter === 'all' ? '' : historyFilter === 'holiday' ? '-holidays' : historyFilter === 'none' ? '-no-car-pool' : historyFilter === 'unfilled' ? '-yet-to-fill'
     : `-${groupOf(records, historyFilter.split('+')).map(nameOf).join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '')}`;
   a.download = `carpool${historyMonth === 'all' ? '' : `-${historyMonth}`}${part}-${localDate()}.csv`;
   a.click();

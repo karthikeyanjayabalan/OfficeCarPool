@@ -134,12 +134,12 @@ function csv(rows) {
 }
 
 // Which history filter a day belongs to: 'holiday', 'none' (fewer than two in), or its group key.
-export const dayKind = d => (d.holiday ? 'holiday' : d.present.length < 2 ? 'none' : groupKey(d.present));
+export const dayKind = d => (d.unfilled ? 'unfilled' : d.holiday ? 'holiday' : d.present.length < 2 ? 'none' : groupKey(d.present));
 
 // list: the days to include, newest first (all days by default).
 export function toCsv(records, list = days(records)) {
   const name = Object.fromEntries(members(records).map(m => [m.id, m.name]));
-  const rows = [...list].reverse().map(d => [d.date, d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
+  const rows = [...list].reverse().map(d => [d.date, d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
   return csv([['Date', 'Present', 'Driver', 'Note'], ...rows]);
 }
 
@@ -148,4 +148,21 @@ export function months(dayList) {
   const count = new Map();
   for (const d of dayList) count.set(d.date.slice(0, 7), (count.get(d.date.slice(0, 7)) ?? 0) + 1);
   return [...count].sort((a, b) => b[0].localeCompare(a[0]));
+}
+
+// Weekdays from `from` to `to` (inclusive) with nothing recorded, newest first, shaped like days
+// so lists can show them: {date, present: [], driver: null, note: '', unfilled: true}.
+export function unfilled(records, from, to) {
+  const out = [];
+  const [y, m, d] = from.split('-').map(Number);
+  for (let t = Date.UTC(y, m - 1, d); ; t += 864e5) {
+    const day = new Date(t);
+    const iso = day.toISOString().slice(0, 10);
+    if (iso > to) break;
+    const saved = records[`day:${iso}`];
+    if (day.getUTCDay() % 6 !== 0 && (!saved || saved.deleted)) {
+      out.push({ id: `todo:${iso}`, type: 'day', date: iso, present: [], driver: null, note: '', unfilled: true });
+    }
+  }
+  return out.reverse();
 }

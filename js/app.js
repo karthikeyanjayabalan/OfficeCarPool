@@ -95,7 +95,7 @@ function renderDay() {
   const status = $('#day-status');
   status.className = `status ${saved ? 'saved' : ''}`;
   status.textContent = !saved ? 'Not recorded yet'
-    : saved.holiday ? 'Saved: holiday' : saved.driver ? `Saved: ${nameOf(saved.driver)} drove` : 'Saved: no car pool';
+    : saved.holiday ? 'Saved: holiday' : saved.driver ? `Saved: ${nameOf(saved.driver)} drove` : saved.present.length === 1 ? `Saved: no car pool · ${nameOf(saved.present[0])} drove alone` : 'Saved: no car pool';
 
   // Current members, plus anyone recorded that day who has since left.
   const shown = all.filter(m => m.active || draft.present.has(m.id));
@@ -310,7 +310,7 @@ function renderHistory() {
     const label = el('span', '', shortDate(d.date));
     const what = d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
     label.append(el('small', '', [what, d.note].filter(Boolean).join(' · ')));
-    const right = el('span', 'right', d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) : 'No car pool');
+    const right = el('span', 'right', d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) : d.present.length === 1 ? `No car pool · ${nameOf(d.present[0])}` : 'No car pool');
     if (isSwap(queue(records, d.present, d.date), d.driver)) right.append(el('small', 'badge', 'Swap'));
     const row = el('button', 'entry', label, right);
     row.type = 'button';

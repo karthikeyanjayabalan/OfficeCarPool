@@ -109,3 +109,5 @@ dialog label input { width: 100%; font-size: 16px; }
 .member-name { margin-right: auto; font-weight: 600; overflow-wrap: anywhere; }
 .member-name small { display: block; font-weight: 400; color: var(--muted); font-size: .8rem; }
 .small { min-height: 36px; padding: .25rem .6rem; font-size: .85rem; }
+.count:empty { display: none; }
+.hint { text-align: center; margin-top: 1rem; }

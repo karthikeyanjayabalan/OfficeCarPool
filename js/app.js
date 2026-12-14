@@ -186,34 +186,70 @@ $('#today').onclick = () => goTo(nearestWeekday(localDate()));
 $('#setup-members').onclick = () => $('#open-settings').click();
 
 /* ---------- groups ---------- */
+let groupMonth = 'all';
+let groupFilter = 'all';
+
 function renderGroups() {
-  const list = groups(records);
+  const everything = days(records);
+  const monthOpts = months(everything);
+  if (!monthOpts.some(([ym]) => ym === groupMonth)) groupMonth = 'all';
+  $('#group-month').replaceChildren(new Option('All months', 'all', false, groupMonth === 'all'),
+    ...monthOpts.map(([ym]) => new Option(monthName(ym), ym, false, ym === groupMonth)));
+  $('#group-month').disabled = !everything.length;
+  // Trips in the chosen month, by group key.
+  const tripsIn = new Map();
+  for (const d of everything) {
+    if (!d.driver || (groupMonth !== 'all' && !d.date.startsWith(groupMonth))) continue;
+    const k = groupKey(d.present);
+    tripsIn.set(k, [...(tripsIn.get(k) ?? []), d]);
+  }
+  const all = groups(records);
+  const inMonthList = groupMonth === 'all' ? all : all.filter(g => tripsIn.has(groupKey(g.ids)));
+  if (!inMonthList.some(g => groupKey(g.ids) === groupFilter)) groupFilter = 'all';
+  $('#group-filter').replaceChildren(new Option('All groups', 'all', false, groupFilter === 'all'),
+    ...inMonthList.map(g => new Option(groupName(g.ids), groupKey(g.ids), false, groupKey(g.ids) === groupFilter)));
+  $('#group-filter').disabled = !all.length;
+  const list = inMonthList.filter(g => groupFilter === 'all' || groupKey(g.ids) === groupFilter);
+  const filtered = groupMonth !== 'all' || groupFilter !== 'all';
+  $('#group-note').textContent = groupMonth === 'all' ? ''
+    : `Trips and turns are for ${monthName(groupMonth)}. Next in rotation is always as of today.`;
+
   $('#group-list').replaceChildren(...list.map(g => {
-    const q = queue(records, g.ids);
-    const head = el('div', 'group-head', el('div', 'group-title', el('h3', '', groupName(g.ids)),
-      el('span', 'muted', g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet')));
-    const order = el('ol', 'order', ...q.map((s, i) => el('li', i ? '' : 'first',
-      el('span', '', nameOf(s.id), i ? '' : el('small', 'badge', 'Next')),
-      el('span', 'muted', `${plural(s.turns, 'turn')}${s.last ? ` · last ${shortDate(s.last)}` : ''}`))));
     const key = groupKey(g.ids);
-    const move = (label, text, to, off) => {
-      const b = el('button', 'small move', text);
-      b.type = 'button';
-      b.disabled = off;
-      b.setAttribute('aria-label', `${label}: ${groupName(g.ids)}`);
-      b.onclick = () => { commit(moveGroup(records, key, to)); $(`#group-list [data-key="${key}"] .move:not(:disabled)`)?.focus(); };
-      return b;
-    };
-    const i = list.indexOf(g);
-    const moves = el('div', 'moves', move('Move to top', '⤒', 0, i === 0), move('Move up', '↑', i - 1, i === 0),
-      move('Move down', '↓', i + 1, i === list.length - 1));
-    head.append(moves);
+    const q = queue(records, g.ids);
+    const trips = groupMonth === 'all' ? null : tripsIn.get(key) ?? [];
+    const summary = trips ? `${plural(trips.length, 'trip')} in ${monthName(groupMonth)}`
+      : g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet';
+    const head = el('div', 'group-head', el('div', 'group-title', el('h3', '', groupName(g.ids)), el('span', 'muted', summary)));
+    const order = el('ol', 'order', ...q.map((s, i) => {
+      const mine = trips?.filter(d => d.driver === s.id);
+      const detail = mine ? `${plural(mine.length, 'turn')}${mine.length ? ` · last ${shortDate(mine[0].date)}` : ''}`
+        : `${plural(s.turns, 'turn')}${s.last ? ` · last ${shortDate(s.last)}` : ''}`;
+      return el('li', i ? '' : 'first', el('span', '', nameOf(s.id), i ? '' : el('small', 'badge', 'Next')), el('span', 'muted', detail));
+    }));
+    if (!filtered) {
+      const move = (label, text, to, off) => {
+        const b = el('button', 'small move', text);
+        b.type = 'button';
+        b.disabled = off;
+        b.setAttribute('aria-label', `${label}: ${groupName(g.ids)}`);
+        b.onclick = () => { commit(moveGroup(records, key, to)); $(`#group-list [data-key="${key}"] .move:not(:disabled)`)?.focus(); };
+        return b;
+      };
+      const i = list.indexOf(g);
+      head.append(el('div', 'moves', move('Move to top', '⤒', 0, i === 0), move('Move up', '↑', i - 1, i === 0),
+        move('Move down', '↓', i + 1, i === list.length - 1)));
+    }
     const card = el('div', 'card group', head, order);
     card.dataset.key = key;
     return card;
   }));
-  if (!list.length) $('#group-list').append(el('p', 'empty', 'Add at least two members in Settings to see groups.'));
+  if (!all.length) $('#group-list').append(el('p', 'empty', 'Add at least two members in Settings to see groups.'));
+  else if (!list.length) $('#group-list').append(el('p', 'empty', 'No group travelled in this month.'));
+  else if (filtered) $('#group-list').append(el('p', 'muted hint', 'To move groups, choose All months and All groups.'));
 }
+$('#group-month').onchange = ev => { groupMonth = ev.target.value; renderGroups(); };
+$('#group-filter').onchange = ev => { groupFilter = ev.target.value; renderGroups(); };
 
 /* ---------- history ---------- */
 let historyFilter = 'all';

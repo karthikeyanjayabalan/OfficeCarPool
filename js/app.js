@@ -218,6 +218,18 @@ function renderGroups() {
 /* ---------- history ---------- */
 let historyFilter = 'all';
 let historyMonth = 'all';
+const SORT_KEY = 'carpool:history-sort';
+const SORTS = { newest: 'Newest first', oldest: 'Oldest first', driver: 'By driver' };
+let historySort = SORTS[localStorage.getItem(SORT_KEY)] ? localStorage.getItem(SORT_KEY) : 'newest';
+// Days in the chosen order. By driver: A–Z by name, holidays and days with no car pool last, newest first within each.
+function sorted(list) {
+  if (historySort === 'oldest') return [...list].reverse();
+  if (historySort === 'driver') {
+    const who = d => (d.driver ? nameOf(d.driver).toLowerCase() : '\uffff');
+    return [...list].sort((a, b) => who(a).localeCompare(who(b)) || b.date.localeCompare(a.date));
+  }
+  return list;
+}
 const monthName = ym => new Date(`${ym}-01T12:00`).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 const inMonth = () => days(records).filter(d => historyMonth === 'all' || d.date.startsWith(historyMonth));
 
@@ -249,7 +261,8 @@ function renderHistory() {
   if (!opts.some(([key]) => key === historyFilter)) historyFilter = 'all'; // that kind of day no longer exists
   $('#history-filter').replaceChildren(...opts.map(([key, text]) => new Option(text, key, false, key === historyFilter)));
   $('#history-filter').disabled = !everything.length;
-  const list = shownDays();
+  const list = sorted(shownDays());
+  $('#history-sort').replaceChildren(...Object.entries(SORTS).map(([k, t]) => new Option(t, k, false, k === historySort)));
   const trips = list.filter(d => d.driver).length;
   $('#history-count').textContent = historyFilter === 'holiday' ? plural(list.length, 'holiday')
     : `${plural(list.length, 'day')} · ${plural(trips, 'trip')}`;
@@ -268,6 +281,7 @@ function renderHistory() {
   if (!list.length) $('#history-list').append(el('p', 'empty', everything.length ? 'No days match this filter.' : 'Nothing recorded yet. Days you save appear here.'));
 }
 $('#history-filter').onchange = ev => { historyFilter = ev.target.value; renderHistory(); };
+$('#history-sort').onchange = ev => { historySort = ev.target.value; localStorage.setItem(SORT_KEY, historySort); renderHistory(); };
 $('#history-month').onchange = ev => { historyMonth = ev.target.value; renderHistory(); };
 $('#export').onclick = () => {
   const a = el('a');

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#f5f6f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151716" media="(prefers-color-scheme: dark)">
+<title>Office Car Pool</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Car Pool</h1>
+  <button id="sync" class="quiet" type="button" aria-live="polite">Not connected</button>
+  <button id="open-settings" class="quiet" type="button">Settings</button>
+</header>
+<nav class="tabs" aria-label="Sections"><div class="views">
+  <button id="tab-day" type="button">Day</button>
+  <button id="tab-groups" type="button">Groups</button>
+  <button id="tab-history" type="button">History</button>
+</div></nav>
+<main>
+  <section id="day" class="card" aria-label="Day">
+    <div class="date-nav">
+      <button id="prev" type="button" aria-label="Previous weekday">‹</button>
+      <div class="date-title"><h2 id="date"></h2><button id="today" class="quiet" type="button">Go to today</button></div>
+      <button id="next" type="button" aria-label="Next weekday">›</button>
+    </div>
+    <p id="day-status" class="status"></p>
+    <div id="setup" hidden>
+      <p class="muted">No members yet. Add the people in your car pool to get started.</p>
+      <button id="setup-members" class="primary" type="button">Add members</button>
+    </div>
+    <form id="day-form" novalidate>
+      <fieldset>
+        <legend>Who's in the office?</legend>
+        <div id="present" class="checks"></div>
+      </fieldset>
+      <div id="result" class="result"></div>
+      <fieldset id="driver-box">
+        <legend>Who drives?</legend>
+        <div id="drivers" class="checks"></div>
+      </fieldset>
+      <label>Note (optional)<input name="note" maxlength="200" autocomplete="off"></label>
+      <p class="error" role="alert"></p>
+      <div class="actions">
+        <button id="clear-day" class="danger" type="button">Clear this day</button>
+        <span class="grow"></span>
+        <button class="primary" type="submit">Save day</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="groups" aria-label="Groups" hidden>
+    <p class="muted intro">Each group keeps its own rotation. A swap counts as a turn for whoever actually drove.</p>
+    <div id="group-list"></div>
+  </section>
+
+  <section id="history" aria-label="History" hidden>
+    <div class="list-head">
+      <p id="history-count" class="muted"></p>
+      <button id="export" type="button">Export CSV</button>
+    </div>
+    <div id="history-list"></div>
+  </section>
+</main>
+
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <div class="dialog-head"><h2 id="settings-title">Settings</h2><button type="button" data-close>Close</button></div>
+  <h3>Members</h3>
+  <p class="muted">Mark a temporary member as left when they stop coming. Their history stays.</p>
+  <div id="member-list"></div>
+  <form id="member-form" class="add-row" novalidate>
+    <label class="sr" for="new-member">New member name</label>
+    <input id="new-member" name="name" placeholder="Name" maxlength="40" autocomplete="off">
+    <button class="primary" type="submit">Add member</button>
+  </form>
+  <p id="member-error" class="error" role="alert"></p>
+  <form id="github-form" novalidate>
+    <h3>GitHub sync</h3>
+    <p class="muted">Use a private repository and a fine-grained token limited to that repository, with Contents read and write access. The token is stored only in this browser.</p>
+    <label>Private repository<input name="repo" placeholder="your-name/carpool-data" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+    <label>Access token<input name="token" type="password" autocomplete="off"></label>
+    <p class="error" role="alert"></p>
+    <div class="actions">
+      <button id="disconnect" type="button">Disconnect this device</button>
+      <span class="grow"></span>
+      <button class="primary" type="submit">Connect</button>
+    </div>
+  </form>
+</dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

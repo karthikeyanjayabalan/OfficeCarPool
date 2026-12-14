@@ -1,0 +1,112 @@
+// Pure data logic. Every synced item is a record: {id, type, updatedAt, deleted?, ...}.
+//   member: {name, active, order}          active is false once a temporary member has left
+//   day:    {date, present: [memberId], driver: memberId | null, note}
+
+const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const isName = s => typeof s === 'string' && s.trim() !== '' && s.length <= 60;
+
+export function validRecord(r) {
+  if (!r || typeof r.id !== 'string' || !Number.isFinite(r.updatedAt)) return false;
+  if (r.deleted) return true;
+  if (r.type === 'member') return isName(r.name) && typeof r.active === 'boolean' && Number.isFinite(r.order);
+  if (r.type === 'day') {
+    return isDate(r.date) && r.id === `day:${r.date}` && Array.isArray(r.present) && r.present.every(p => typeof p === 'string')
+      && new Set(r.present).size === r.present.length && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string';
+  }
+  return false;
+}
+
+export function parseData(text) {
+  const data = JSON.parse(text);
+  if (data?.version !== 1 || !Array.isArray(data.records) || !data.records.every(validRecord)) {
+    throw new Error('The car pool data file is damaged or from a newer app version. It was not changed.');
+  }
+  return Object.fromEntries(data.records.map(r => [r.id, r]));
+}
+
+export function serialize(records) {
+  const sorted = Object.values(records).sort((a, b) => (a.id < b.id ? -1 : 1));
+  return JSON.stringify({ version: 1, records: sorted }, null, 1);
+}
+
+// Newest edit wins per record; ties resolve the same way on every device.
+export function merge(a, b) {
+  const out = { ...a };
+  for (const [id, r] of Object.entries(b)) {
+    const old = out[id];
+    if (!old || r.updatedAt > old.updatedAt ||
+      (r.updatedAt === old.updatedAt && JSON.stringify(r) > JSON.stringify(old))) out[id] = r;
+  }
+  return out;
+}
+
+export function put(records, record, now = Date.now()) {
+  const updatedAt = Math.max(now, (records[record.id]?.updatedAt ?? 0) + 1);
+  return { ...records, [record.id]: { ...record, updatedAt } };
+}
+
+/* ---------- members, days and groups ---------- */
+const live = (records, type) => Object.values(records).filter(r => r.type === type && !r.deleted);
+
+// All members ever added, in the order they joined.
+export const members = records => live(records, 'member').sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+
+// Recorded days, newest first.
+export const days = records => live(records, 'day').sort((a, b) => b.date.localeCompare(a.date));
+
+// A group is exactly the set of members present, written in joining order.
+export function groupOf(records, present) {
+  const rank = new Map(members(records).map((m, i) => [m.id, i]));
+  return [...present].sort((a, b) => (rank.get(a) ?? 1e9) - (rank.get(b) ?? 1e9) || a.localeCompare(b));
+}
+export const groupKey = ids => [...ids].sort().join('+');
+
+// Who drives next in this group, then after them, for a day on `date`.
+// Each group keeps its own rotation: whoever drove longest ago in this group goes first, and
+// anyone who has not driven in it yet goes before them, in joining order. A swap therefore
+// counts as a turn for the person who actually drove.
+export function queue(records, present, date = '9999-12-31') {
+  const group = groupOf(records, present);
+  const key = groupKey(group);
+  const stats = new Map(group.map((id, i) => [id, { id, rank: i, last: '', turns: 0 }]));
+  for (const d of days(records)) {
+    if (d.date >= date || !d.driver || groupKey(d.present) !== key) continue;
+    const s = stats.get(d.driver);
+    s.turns++;
+    if (d.date > s.last) s.last = d.date;
+  }
+  return [...stats.values()].sort((a, b) => a.last.localeCompare(b.last) || a.rank - b.rank);
+}
+
+// Groups worth showing: every combination of two or more current members, plus any group used before.
+export function groups(records) {
+  const active = members(records).filter(m => m.active).map(m => m.id);
+  const out = new Map();
+  if (active.length <= 5) {
+    for (let mask = 1; mask < 1 << active.length; mask++) {
+      const ids = active.filter((_, i) => mask & (1 << i));
+      if (ids.length >= 2) out.set(groupKey(ids), ids);
+    }
+  }
+  for (const d of days(records)) if (d.present.length >= 2) out.set(groupKey(d.present), d.present);
+  return [...out.values()].map(ids => {
+    const trips = days(records).filter(d => d.driver && groupKey(d.present) === groupKey(ids));
+    return { ids: groupOf(records, ids), trips: trips.length, last: trips[0]?.date ?? '' };
+  }).sort((a, b) => b.ids.length - a.ids.length || b.trips - a.trips);
+}
+
+/* ---------- export ---------- */
+function csv(rows) {
+  const cell = v => {
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // stop spreadsheets treating notes as formulas
+    return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+  };
+  return rows.map(r => r.map(cell).join(',')).join('\r\n');
+}
+
+export function toCsv(records) {
+  const name = Object.fromEntries(members(records).map(m => [m.id, m.name]));
+  const rows = days(records).reverse().map(d => [d.date, groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
+  return csv([['Date', 'Present', 'Driver', 'Note'], ...rows]);
+}

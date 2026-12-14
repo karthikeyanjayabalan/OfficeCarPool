@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { groups, merge, parseData, put, queue, serialize, toCsv } from '../js/core.js';
+import { checkRepo, syncOnce } from '../js/sync.js';
+
+const member = (id, name, order, active = true) => ({ id, type: 'member', name, active, order });
+const day = (date, present, driver, note = '') => ({ id: `day:${date}`, type: 'day', date, present, driver, note });
+const team = () => [member('a', 'A', 1), member('b', 'B', 2), member('c', 'C', 3)].reduce((r, m) => put(r, m), {});
+const record = (r, ...list) => list.reduce((all, d) => put(all, d), r);
+const next = (r, present, date) => queue(r, present, date).map(s => s.id);
+
+test('each group keeps its own rotation, starting in joining order', () => {
+  let r = team();
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-07'), ['a', 'b', 'c']);
+  // Monday: C off, group AB, A drives. Tuesday: everyone in, ABC rotation is untouched by AB.
+  r = record(r, day('2026-12-07', ['a', 'b'], 'a'));
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-08'), ['a', 'b', 'c']);
+  r = record(r, day('2026-12-08', ['a', 'b', 'c'], 'a'), day('2026-12-09', ['a', 'b', 'c'], 'b'));
+  // Next time C is off, B drives in AB.
+  assert.deepEqual(next(r, ['b', 'a'], '2027-01-04'), ['b', 'a']);
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-10'), ['c', 'a', 'b']);
+  // AC and BC have never travelled, so they start fresh.
+  assert.deepEqual(next(r, ['c', 'a'], '2026-12-10'), ['a', 'c']);
+});
+
+test('a swap counts as a turn for whoever drove', () => {
+  let r = record(team(), day('2026-12-07', ['a', 'b', 'c'], 'a'));
+  assert.equal(next(r, ['a', 'b', 'c'], '2026-12-08')[0], 'b');
+  r = record(r, day('2026-12-08', ['a', 'b', 'c'], 'c')); // B's car in the garage, C drove instead
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-09'), ['b', 'a', 'c']);
+});
+
+test('the rotation for a past day only counts earlier days', () => {
+  const r = record(team(), day('2026-12-07', ['a', 'b'], 'a'), day('2026-12-14', ['a', 'b'], 'b'));
+  assert.equal(next(r, ['a', 'b'], '2026-12-14')[0], 'b'); // as it was on the 14th
+  assert.equal(next(r, ['a', 'b'], '2026-12-21')[0], 'a');
+});
+
+test('days without a car pool are recorded but move no rotation', () => {
+  const r = record(team(), day('2026-12-07', ['a'], null), day('2026-12-08', [], null));
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-09'), ['a', 'b', 'c']);
+  assert.deepEqual(parseData(serialize(r)), r);
+  assert.throws(() => parseData(serialize(record(team(), day('2026-12-09', ['a'], 'b')))), /damaged/); // driver must be present
+});
+
+test('a temporary member brings new groups, which stay in history after they leave', () => {
+  let r = put(team(), member('d', 'D', 4));
+  assert.equal(groups(r).length, 11); // every combination of 2+ from 4 people
+  assert.deepEqual(next(r, ['d', 'a', 'b', 'c'], '2026-12-07'), ['a', 'b', 'c', 'd']);
+  r = record(r, day('2026-12-07', ['a', 'b', 'd'], 'd'));
+  r = put(r, member('d', 'D', 4, false));
+  const keys = groups(r).map(g => g.ids.join(''));
+  assert.equal(keys.length, 5); // ABC, AB, AC, BC, plus ABD from history
+  assert.ok(keys.includes('abd'));
+});
+
+test('CSV lists days oldest first with names', () => {
+  const r = record(team(), day('2026-12-08', ['b', 'a'], 'b', '=late'), day('2026-12-07', ['c'], null));
+  assert.equal(toCsv(r), "Date,Present,Driver,Note\r\n2026-12-07,C,,\r\n2026-12-08,A + B,B,'=late");
+});
+
+/* ---------- sync, against a stand-in for GitHub's contents API ---------- */
+const config = { repo: 'me/data', token: 'test' };
+function fakeGitHub({ isPrivate = true } = {}) {
+  const hub = { text: null, rev: 0, beforePut: null };
+  globalThis.fetch = async (url, opts = {}) => {
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    if (url.endsWith('/me/data')) return json({ private: isPrivate });
+    if (opts.method === 'PUT') {
+      hub.beforePut?.();
+      hub.beforePut = null;
+      const body = JSON.parse(opts.body);
+      if (body.sha !== (hub.rev ? `r${hub.rev}` : undefined)) return json({}, body.sha ? 409 : 422);
+      hub.text = Buffer.from(body.content, 'base64').toString();
+      hub.rev++;
+      return json({});
+    }
+    if (hub.text === null) return json({}, 404);
+    return json({ sha: `r${hub.rev}`, encoding: 'base64', content: Buffer.from(hub.text).toString('base64') });
+  };
+  return hub;
+}
+const device = records => {
+  const d = { records };
+  d.sync = () => syncOnce(config, () => d.records, r => { d.records = r; });
+  return d;
+};
+
+test('two devices converge, and the newest edit of a day wins', async () => {
+  fakeGitHub();
+  const phone = device(record(team(), day('2026-12-07', ['a', 'b'], 'a'), { ...member('x', 'Zoë ☕', 5) }));
+  const pc = device(record(team(), day('2026-12-08', ['a', 'b', 'c'], 'c')));
+  await phone.sync();
+  await pc.sync();
+  await phone.sync();
+  assert.equal(serialize(phone.records), serialize(pc.records));
+  assert.equal(pc.records.x.name, 'Zoë ☕');
+  const later = put(pc.records, day('2026-12-07', ['a', 'b'], 'b'));
+  assert.equal(merge(phone.records, later)['day:2026-12-07'].driver, 'b');
+});
+
+test('a push from another device mid-sync is not overwritten', async () => {
+  const hub = fakeGitHub();
+  hub.beforePut = () => { hub.text = serialize(record({}, day('2026-12-01', [], null))); hub.rev = 1; };
+  await device(team()).sync();
+  assert.ok(parseData(hub.text)['day:2026-12-01'] && parseData(hub.text).a);
+});
+
+test('damaged remote data is never overwritten, and public repositories are refused', async () => {
+  const hub = fakeGitHub();
+  hub.text = '{"version":1,"records":[{}]}';
+  hub.rev = 1;
+  await assert.rejects(device(team()).sync(), /damaged/);
+  assert.equal(hub.rev, 1);
+  fakeGitHub({ isPrivate: false });
+  await assert.rejects(checkRepo(config), /public/);
+});

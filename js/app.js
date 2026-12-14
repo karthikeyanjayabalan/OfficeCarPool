@@ -1,0 +1,355 @@
+import { days, groupKey, groupOf, groups, members, merge, parseData, put, queue, serialize, toCsv } from './core.js';
+import { checkRepo, syncOnce } from './sync.js';
+
+const DATA_KEY = 'carpool:data';
+const GITHUB_KEY = 'carpool:github';
+const TAB_KEY = 'carpool:tab';
+const $ = s => document.querySelector(s);
+
+const stored = localStorage.getItem(DATA_KEY);
+let records = stored ? parseData(stored) : {};
+let github = JSON.parse(localStorage.getItem(GITHUB_KEY) ?? 'null');
+let tab = ['groups', 'history'].includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'day';
+let date = nearestWeekday(localDate());
+let draft = null; // unsaved choices for the day on screen: {date, present: Set, driver}
+
+/* ---------- dates ---------- */
+function localDate(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function asDate(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+function addDays(iso, n) {
+  const d = asDate(iso);
+  d.setDate(d.getDate() + n);
+  return localDate(d);
+}
+function isWeekend(iso) {
+  return [0, 6].includes(asDate(iso).getDay());
+}
+// Weekends move forward to Monday.
+function nearestWeekday(iso) {
+  while (isWeekend(iso)) iso = addDays(iso, 1);
+  return iso;
+}
+function shiftWeekday(iso, by) {
+  do iso = addDays(iso, by); while (isWeekend(iso));
+  return iso;
+}
+const longDate = iso => asDate(iso).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const shortDate = iso => asDate(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+/* ---------- helpers ---------- */
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
+}
+const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
+const nameOf = id => records[id]?.name ?? 'Unknown';
+const groupName = ids => groupOf(records, ids).map(nameOf).join(' + ');
+const dayRecord = iso => (records[`day:${iso}`]?.deleted ? null : records[`day:${iso}`] ?? null);
+
+function store(next) {
+  localStorage.setItem(DATA_KEY, serialize(next)); // throws if storage is full, before memory changes
+  records = next;
+  render();
+}
+function commit(...changes) {
+  store(changes.reduce((all, r) => put(all, r), records));
+  scheduleSync();
+}
+
+/* ---------- day ---------- */
+function freshDraft() {
+  const saved = dayRecord(date);
+  const present = saved ? saved.present : members(records).filter(m => m.active).map(m => m.id);
+  return { date, present: new Set(present), driver: saved?.driver ?? null, note: saved?.note ?? '' };
+}
+
+function choice(type, name, value, checked, label, extra = '') {
+  const input = el('input');
+  input.type = type;
+  input.name = name;
+  input.value = value;
+  input.checked = checked;
+  const text = el('span', '', label);
+  if (extra) text.append(el('small', '', extra));
+  return el('label', 'choice', input, text);
+}
+
+function renderDay() {
+  if (!draft || draft.date !== date) draft = freshDraft();
+  const saved = dayRecord(date);
+  const all = members(records);
+  $('#date').textContent = longDate(date);
+  $('#today').hidden = date === nearestWeekday(localDate());
+  $('#setup').hidden = all.length > 0;
+  $('#day-form').hidden = !all.length;
+
+  const status = $('#day-status');
+  status.className = `status ${saved ? 'saved' : ''}`;
+  status.textContent = !saved ? 'Not recorded yet'
+    : saved.driver ? `Saved: ${nameOf(saved.driver)} drove` : 'Saved: no car pool';
+
+  // Current members, plus anyone recorded that day who has since left.
+  const shown = all.filter(m => m.active || draft.present.has(m.id));
+  $('#present').replaceChildren(...shown.map(m => choice('checkbox', 'present', m.id, draft.present.has(m.id), m.name, m.active ? '' : 'Left')));
+
+  const present = [...draft.present];
+  const result = $('#result');
+  $('#driver-box').hidden = present.length < 2;
+  if (present.length === 0) result.replaceChildren(el('p', 'muted', 'Nobody is in the office. Save to record it.'));
+  else if (present.length === 1) result.replaceChildren(el('p', 'muted', `Only ${nameOf(present[0])} is in, so no car pool. Save to record it.`));
+  else {
+    const q = queue(records, present, date);
+    const driver = draft.driver ?? q[0].id;
+    const then = q.slice(1).map(s => nameOf(s.id)).join(', then ');
+    result.replaceChildren(
+      el('p', 'label', `Group ${groupName(present)}`),
+      el('p', 'next', 'Next in rotation: ', el('strong', '', nameOf(q[0].id))),
+      el('p', 'muted', `After that: ${then}`),
+    );
+    if (driver !== q[0].id) result.append(el('p', 'swap', `Swap: ${nameOf(driver)} drives instead of ${nameOf(q[0].id)}.`));
+    $('#drivers').replaceChildren(...q.map(s => choice('radio', 'driver', s.id, s.id === driver, nameOf(s.id),
+      s.id === q[0].id ? 'Next in rotation' : '')));
+  }
+  const form = $('#day-form');
+  if (document.activeElement !== form.elements.note) form.elements.note.value = draft.note;
+  $('#clear-day').hidden = !saved;
+}
+
+$('#day-form').addEventListener('change', ev => {
+  const input = ev.target;
+  if (input.name === 'present') {
+    input.checked ? draft.present.add(input.value) : draft.present.delete(input.value);
+    draft.driver = null; // a new group starts from its own rotation
+  }
+  if (input.name === 'driver') draft.driver = input.value;
+  renderDay();
+});
+$('#day-form').elements.note.oninput = ev => { draft.note = ev.target.value; };
+$('#day-form').onsubmit = ev => {
+  ev.preventDefault();
+  const present = groupOf(records, draft.present);
+  const driver = present.length < 2 ? null : draft.driver ?? queue(records, present, date)[0].id;
+  try {
+    commit({ id: `day:${date}`, type: 'day', date, present, driver, note: draft.note.trim() });
+  } catch {
+    $('#day-form .error').textContent = 'Could not save: this browser is out of storage.';
+    return;
+  }
+  draft = null;
+  render();
+};
+$('#clear-day').onclick = () => {
+  if (!confirm(`Clear ${longDate(date)} on all your devices?`)) return;
+  commit({ id: `day:${date}`, type: 'day', deleted: true });
+  draft = null;
+  render();
+};
+function goTo(iso) {
+  date = iso;
+  draft = null;
+  render();
+}
+$('#prev').onclick = () => goTo(shiftWeekday(date, -1));
+$('#next').onclick = () => goTo(shiftWeekday(date, 1));
+$('#today').onclick = () => goTo(nearestWeekday(localDate()));
+$('#setup-members').onclick = () => $('#open-settings').click();
+
+/* ---------- groups ---------- */
+function renderGroups() {
+  const list = groups(records);
+  $('#group-list').replaceChildren(...list.map(g => {
+    const q = queue(records, g.ids);
+    const head = el('div', 'group-head', el('h3', '', groupName(g.ids)),
+      el('span', 'muted', g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet'));
+    const order = el('ol', 'order', ...q.map((s, i) => el('li', i ? '' : 'first',
+      el('span', '', nameOf(s.id), i ? '' : el('small', 'badge', 'Next')),
+      el('span', 'muted', `${plural(s.turns, 'turn')}${s.last ? ` · last ${shortDate(s.last)}` : ''}`))));
+    return el('div', 'card group', head, order);
+  }));
+  if (!list.length) $('#group-list').append(el('p', 'empty', 'Add at least two members in Settings to see groups.'));
+}
+
+/* ---------- history ---------- */
+function renderHistory() {
+  const list = days(records);
+  const trips = list.filter(d => d.driver).length;
+  $('#history-count').textContent = `${plural(list.length, 'day')} recorded · ${plural(trips, 'trip')}`;
+  $('#export').disabled = !list.length;
+  $('#history-list').replaceChildren(...list.map(d => {
+    const label = el('span', '', shortDate(d.date));
+    const what = d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
+    label.append(el('small', '', [what, d.note].filter(Boolean).join(' · ')));
+    const right = el('span', 'right', d.driver ? nameOf(d.driver) : 'No car pool');
+    if (d.driver && queue(records, d.present, d.date)[0].id !== d.driver) right.append(el('small', 'badge', 'Swap'));
+    const row = el('button', 'entry', label, right);
+    row.type = 'button';
+    row.onclick = () => { tab = 'day'; goTo(d.date); };
+    return row;
+  }));
+  if (!list.length) $('#history-list').append(el('p', 'empty', 'Nothing recorded yet. Days you save appear here.'));
+}
+$('#export').onclick = () => {
+  const a = el('a');
+  a.href = URL.createObjectURL(new Blob(['﻿', toCsv(records)], { type: 'text/csv' }));
+  a.download = `carpool-${localDate()}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+/* ---------- layout ---------- */
+function render() {
+  for (const t of ['day', 'groups', 'history']) {
+    $(`#tab-${t}`).setAttribute('aria-pressed', tab === t);
+    $(`#${t}`).hidden = tab !== t;
+  }
+  if (tab === 'day') renderDay();
+  if (tab === 'groups') renderGroups();
+  if (tab === 'history') renderHistory();
+  if ($('#settings-dialog').open) renderMembers();
+}
+for (const t of ['day', 'groups', 'history']) {
+  $(`#tab-${t}`).onclick = () => {
+    tab = t;
+    localStorage.setItem(TAB_KEY, t);
+    render();
+  };
+}
+
+/* ---------- members ---------- */
+const cleanName = text => text.trim().replace(/\s+/g, ' ');
+const takenName = (name, except) => members(records).find(m => m.id !== except && m.name.toLowerCase() === name.toLowerCase());
+
+function renderMembers() {
+  const used = new Set(days(records).flatMap(d => d.present));
+  $('#member-list').replaceChildren(...members(records).map(m => {
+    const button = (text, action, className = '') => {
+      const b = el('button', `small ${className}`, text);
+      b.type = 'button';
+      b.onclick = action;
+      return b;
+    };
+    const row = el('div', 'member', el('span', 'member-name', m.name, el('small', '', m.active ? 'Current' : 'Left')));
+    row.append(button('Rename', () => {
+      const name = cleanName(prompt(`New name for ${m.name}`, m.name) ?? '');
+      if (!name || name === m.name) return;
+      if (takenName(name, m.id)) { alert(`${name} is already a member.`); return; }
+      commit({ ...m, name });
+    }));
+    row.append(button(m.active ? 'Mark as left' : 'Mark as back', () => commit({ ...m, active: !m.active })));
+    if (!used.has(m.id)) {
+      row.append(button('Delete', () => {
+        if (confirm(`Delete ${m.name}? They are not in any recorded day.`)) commit({ id: m.id, type: 'member', deleted: true });
+      }, 'danger'));
+    }
+    return row;
+  }));
+  if (!members(records).length) $('#member-list').append(el('p', 'muted', 'No members yet.'));
+}
+$('#member-form').onsubmit = ev => {
+  ev.preventDefault();
+  const input = $('#new-member');
+  const error = $('#member-error');
+  const name = cleanName(input.value);
+  if (!name) { error.textContent = 'Type a name first.'; input.focus(); return; }
+  if (takenName(name)) { error.textContent = `${name} is already a member.`; input.focus(); return; }
+  error.textContent = '';
+  input.value = '';
+  const order = Math.max(0, ...members(records).map(m => m.order)) + 1;
+  draft = null; // today's default group now includes them
+  commit({ id: `member:${crypto.randomUUID()}`, type: 'member', name, active: true, order });
+  input.focus();
+};
+
+/* ---------- settings ---------- */
+const gh = $('#github-form');
+$('#open-settings').onclick = () => {
+  renderMembers();
+  gh.elements.repo.value = github?.repo ?? '';
+  gh.elements.token.value = '';
+  gh.elements.token.placeholder = github ? 'Saved. Paste a new one to replace it' : '';
+  $('#disconnect').hidden = !github;
+  document.querySelectorAll('#settings-dialog .error').forEach(n => { n.textContent = ''; });
+  $('#settings-dialog').showModal();
+};
+gh.onsubmit = async ev => {
+  ev.preventDefault();
+  const error = gh.querySelector('.error');
+  const button = gh.querySelector('[type=submit]');
+  const repo = gh.elements.repo.value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git|\/)$/, '');
+  const token = gh.elements.token.value.trim() || github?.token;
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { error.textContent = 'Enter the repository as owner/name.'; return; }
+  if (!token) { error.textContent = 'Paste an access token.'; return; }
+  error.textContent = '';
+  button.disabled = true;
+  try {
+    await checkRepo({ repo, token });
+    github = { repo, token };
+    localStorage.setItem(GITHUB_KEY, JSON.stringify(github));
+    $('#settings-dialog').close();
+    sync();
+  } catch (e) { error.textContent = e.message; } finally { button.disabled = false; }
+};
+$('#disconnect').onclick = () => {
+  localStorage.removeItem(GITHUB_KEY);
+  github = null;
+  status('Not connected');
+  $('#settings-dialog').close();
+};
+document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+$('#settings-dialog').addEventListener('close', render);
+
+/* ---------- sync ---------- */
+let running = false;
+let again = false;
+let timer;
+let lastError = '';
+
+function status(text, detail = '') {
+  $('#sync').textContent = text;
+  $('#sync').title = detail;
+}
+function scheduleSync() {
+  if (!github) return;
+  status('Saved here');
+  clearTimeout(timer);
+  timer = setTimeout(sync, 1200);
+}
+async function sync() {
+  if (!github) return;
+  if (running) { again = true; return; }
+  running = true;
+  status('Syncing…');
+  try {
+    await syncOnce(github, () => records, next => { if (serialize(next) !== serialize(records)) store(next); });
+    lastError = '';
+    status(github ? 'Synced' : 'Not connected');
+  } catch (e) {
+    lastError = e.message;
+    status(navigator.onLine ? 'Sync problem' : 'Offline', e.message);
+  } finally {
+    running = false;
+    if (again) { again = false; sync(); }
+  }
+}
+$('#sync').onclick = () => {
+  if (!github) { $('#open-settings').click(); return; }
+  if (lastError) alert(lastError);
+  sync();
+};
+addEventListener('online', sync);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); sync(); } });
+addEventListener('storage', e => { // another tab changed something
+  if (e.key === DATA_KEY && e.newValue) { records = merge(records, parseData(e.newValue)); render(); }
+  if (e.key === GITHUB_KEY) { github = JSON.parse(e.newValue ?? 'null'); status(github ? 'Connected' : 'Not connected'); }
+});
+
+render();
+sync();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

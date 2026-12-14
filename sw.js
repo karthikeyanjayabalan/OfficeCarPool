@@ -1,5 +1,5 @@
 // Network first so updates arrive; the cache keeps the app opening offline.
-const CACHE = 'carpool-v1';
+const CACHE = 'carpool-v2';
 const FILES = ['./', 'style.css', 'js/app.js', 'js/core.js', 'js/sync.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'no-cache' })))).then(() => self.skipWaiting())));

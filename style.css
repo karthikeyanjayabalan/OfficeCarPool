@@ -30,7 +30,7 @@ button:disabled { opacity: .5; cursor: default; }
 
 .top { display: flex; align-items: center; gap: .25rem; max-width: 720px; margin: auto; padding: calc(.75rem + env(safe-area-inset-top)) 1rem .5rem; }
 .tabs { max-width: 720px; margin: auto; padding: 0 1rem; }
-.views { display: grid; grid-template-columns: repeat(3, 1fr); gap: .25rem; padding: .25rem; background: var(--track); border-radius: 10px; }
+.views { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; padding: .25rem; background: var(--track); border-radius: 10px; }
 .views button { border-color: transparent; background: none; }
 .views button[aria-pressed=true] { background: var(--surface); font-weight: 600; }
 main { max-width: 720px; margin: auto; padding: 1rem 1rem 2rem; }
@@ -113,3 +113,14 @@ dialog label input { width: 100%; font-size: 16px; }
 .hint { text-align: center; margin-top: 1rem; }
 .reset { color: var(--accent); flex: none; }
 .todo-label { color: var(--muted); font-weight: 400; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+#day-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+#day-table th, #day-table td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+#day-table th { position: sticky; top: 0; background: var(--track); font-weight: 600; white-space: nowrap; }
+#day-table td:nth-child(-n+2), #day-table td:nth-child(4) { white-space: nowrap; }
+#day-table td:last-child { min-width: 12rem; }
+#day-table tbody tr { cursor: pointer; }
+#day-table tbody tr:hover, #day-table tbody tr:focus { background: var(--track); outline: none; }
+#day-table .todo-row td { opacity: .55; font-style: italic; }
+#day-table .holiday-row td:nth-child(3) { font-weight: 600; }

@@ -22,6 +22,7 @@
   <button id="tab-day" type="button">Day</button>
   <button id="tab-groups" type="button">Groups</button>
   <button id="tab-history" type="button">History</button>
+  <button id="tab-table" type="button">Table view</button>
 </div></nav>
 <main>
   <section id="day" class="card" aria-label="Day">
@@ -77,6 +78,17 @@
     </div>
     <p id="history-count" class="muted count"></p>
     <div id="history-list"></div>
+  </section>
+
+  <section id="table" aria-label="Table view" hidden>
+    <div class="list-head">
+      <label class="filter"><span class="sr">Month</span><select id="table-month"></select></label>
+    </div>
+    <p id="table-count" class="muted count"></p>
+    <div class="table-wrap"><table id="day-table">
+      <thead><tr><th scope="col">Date</th><th scope="col">Day</th><th scope="col">In the office</th><th scope="col">Driver</th><th scope="col">Note</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
   </section>
 </main>
 

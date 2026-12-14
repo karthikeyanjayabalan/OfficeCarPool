@@ -9,7 +9,7 @@ const $ = s => document.querySelector(s);
 const stored = localStorage.getItem(DATA_KEY);
 let records = stored ? parseData(stored) : {};
 let github = JSON.parse(localStorage.getItem(GITHUB_KEY) ?? 'null');
-let tab = ['groups', 'history'].includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'day';
+let tab = ['groups', 'history', 'table'].includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'day';
 let date = nearestWeekday(localDate());
 let draft = null; // unsaved choices for the day on screen: {date, present: Set, driver, note, holiday}
 
@@ -376,18 +376,51 @@ $('#export').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
+/* ---------- table view ---------- */
+// One row per weekday of the chosen month, oldest first, like a spreadsheet. Weekdays not entered show as Yet to fill.
+const TABLE_KEY = 'carpool:table-month';
+let tableMonth = localStorage.getItem(TABLE_KEY) || '';
+function renderTable() {
+  const entered = days(records);
+  const all = [...entered, ...missedDays()];
+  const opts = months(all);
+  if (!opts.some(([ym]) => ym === tableMonth)) tableMonth = months(entered)[0]?.[0] ?? opts[0]?.[0] ?? '';
+  const filled = ym => entered.filter(d => d.date.startsWith(ym)).length;
+  $('#table-month').replaceChildren(...opts.map(([ym, n]) => new Option(`${monthName(ym)} (${filled(ym)} of ${n})`, ym, false, ym === tableMonth)));
+  const list = all.filter(d => d.date.startsWith(tableMonth)).sort((a, b) => a.date.localeCompare(b.date));
+  const todo = list.filter(d => d.unfilled).length;
+  $('#table-count').textContent = list.length ? `${plural(list.length - todo, 'day')} entered · ${todo} yet to fill` : 'Nothing recorded yet.';
+  const dateOnly = iso => asDate(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  $('#day-table tbody').replaceChildren(...list.map(d => {
+    const who = d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.present.length ? groupName(d.present) : 'Nobody in';
+    const driver = d.unfilled || d.holiday ? '' : d.driver ? nameOf(d.driver) : 'No car pool';
+    const tr = document.createElement('tr');
+    if (d.unfilled) tr.className = 'todo-row';
+    if (d.holiday) tr.className = 'holiday-row';
+    const day = asDate(d.date).toLocaleDateString(undefined, { weekday: 'short' });
+    for (const text of [dateOnly(d.date), day, who, driver, d.note]) tr.append(el('td', '', text));
+    if (isSwap(queue(records, d.present, d.date), d.driver)) tr.cells[3].append(' ', el('small', 'badge', 'Swap'));
+    tr.tabIndex = 0;
+    tr.title = 'Open this day';
+    tr.onclick = tr.onkeydown = ev => { if (ev.type === 'keydown' && ev.key !== 'Enter') return; tab = 'day'; goTo(d.date); };
+    return tr;
+  }));
+}
+$('#table-month').onchange = ev => { tableMonth = ev.target.value; localStorage.setItem(TABLE_KEY, tableMonth); renderTable(); };
+
 /* ---------- layout ---------- */
 function render() {
-  for (const t of ['day', 'groups', 'history']) {
+  for (const t of ['day', 'groups', 'history', 'table']) {
     $(`#tab-${t}`).setAttribute('aria-pressed', tab === t);
     $(`#${t}`).hidden = tab !== t;
   }
   if (tab === 'day') renderDay();
   if (tab === 'groups') renderGroups();
   if (tab === 'history') renderHistory();
+  if (tab === 'table') renderTable();
   if ($('#settings-dialog').open) renderMembers();
 }
-for (const t of ['day', 'groups', 'history']) {
+for (const t of ['day', 'groups', 'history', 'table']) {
   $(`#tab-${t}`).onclick = () => {
     tab = t;
     localStorage.setItem(TAB_KEY, t);

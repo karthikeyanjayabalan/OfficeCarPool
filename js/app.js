@@ -1,4 +1,4 @@
-import { MAX_POOL, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, parseData, placed, put, queue, serialize, toCsv, unfilled } from './core.js';
+import { MAX_POOL, badge, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, serialize, suggest, toCsv, turnOf, unfilled } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -11,7 +11,7 @@ let records = stored ? parseData(stored) : {};
 let github = JSON.parse(localStorage.getItem(GITHUB_KEY) ?? 'null');
 let tab = ['groups', 'history', 'table'].includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : 'day';
 let date = nearestWeekday(localDate());
-let draft = null; // unsaved choices for the day on screen: {date, present: Set, driver, note, holiday}
+let draft = null; // unsaved choices for the day on screen: {date, present: Set, driver, owe, note, holiday}
 
 /* ---------- dates ---------- */
 function localDate(d = new Date()) {
@@ -67,13 +67,26 @@ function commit(...changes) {
 function freshDraft() {
   const saved = dayRecord(date);
   // A day not entered yet starts as "Yet to fill", with nobody ticked.
+  // owe: on a swap, whether the person whose turn it was pays it back later (null: not chosen yet).
   return { date, present: new Set(saved?.present ?? []), driver: saved?.driver ?? null, note: saved?.note ?? '',
-    holiday: !!saved?.holiday, unfilled: !saved };
+    owe: saved?.driver ? !!saved.for : null, holiday: !!saved?.holiday, unfilled: !saved };
 }
 // Everyone current, unless that is more than one car takes.
 function usualPresent() {
   const active = members(records).filter(m => m.active).map(m => m.id);
   return new Set(active.length <= MAX_POOL ? active : []);
+}
+
+// Who drives on the day on screen, and whose turn it counts as.
+// Someone who owes the person next in turn is suggested to drive for them (a payback). When anyone
+// else drives out of turn, the person whose turn it was owes them a turn, unless the user chooses
+// to count it as the driver's own turn. Someone's first drive in a group is not a swap by default.
+function plan(present) {
+  const { q, next, payer, debts } = suggest(records, present, date);
+  const driver = draft.driver ?? payer ?? next;
+  const payback = driver !== next && repays(records, date, driver, next);
+  const owe = driver !== next && !payback && (draft.owe ?? isSwap(q, driver));
+  return { q, next, payer, debts, driver, payback, owe, for: payback || owe ? next : null };
 }
 
 function choice(type, name, value, checked, label, extra = '') {
@@ -99,7 +112,7 @@ function renderDay() {
   const status = $('#day-status');
   status.className = `status ${saved ? 'saved' : ''}`;
   status.textContent = !saved ? 'Yet to fill'
-    : saved.holiday ? 'Saved: holiday' : saved.driver ? `Saved: ${nameOf(saved.driver)} drove` : saved.present.length === 1 ? `Saved: no car pool · ${nameOf(saved.present[0])} drove alone` : 'Saved: no car pool';
+    : saved.holiday ? 'Saved: holiday' : saved.driver ? `Saved: ${nameOf(saved.driver)} drove${saved.for ? ` for ${nameOf(saved.for)}` : ''}` : saved.present.length === 1 ? `Saved: no car pool · ${nameOf(saved.present[0])} drove alone` : 'Saved: no car pool';
 
   // Current members, plus anyone recorded that day who has since left.
   const shown = all.filter(m => m.active || draft.present.has(m.id));
@@ -128,17 +141,29 @@ function renderDay() {
   else if (present.length === 0) result.replaceChildren(el('p', 'muted', 'Nobody is in the office. Save to record it.'));
   else if (present.length === 1) result.replaceChildren(el('p', 'muted', `Only ${nameOf(present[0])} is in, so no car pool. Save to record it.`));
   else {
-    const q = queue(records, present, date);
-    const driver = draft.driver ?? q[0].id;
+    const p = plan(present);
+    const { q, next, driver } = p;
     const then = q.slice(1).map(s => nameOf(s.id)).join(', then ');
     result.replaceChildren(
       el('p', 'label', `Group ${groupName(present)}`),
-      el('p', 'next', 'Next in rotation: ', el('strong', '', nameOf(q[0].id))),
+      el('p', 'next', 'Next in rotation: ', el('strong', '', nameOf(next))),
       el('p', 'muted', `After that: ${then}`),
     );
-    if (isSwap(q, driver)) result.append(el('p', 'swap', `Swap: ${nameOf(driver)} drives instead of ${nameOf(q[0].id)}.`));
+    // Turns owed between people in today's group, from any group.
+    for (const o of p.debts.filter(o => present.includes(o.from) && present.includes(o.to))) {
+      result.append(el('p', 'owed', `${nameOf(o.from)} owes ${nameOf(o.to)} ${plural(o.n, 'turn')}`));
+    }
+    if (p.payback) result.append(el('p', 'swap', `Payback: ${nameOf(driver)} drives for ${nameOf(next)}, to repay a turn.`));
+    else if (driver !== next) {
+      result.append(el('p', 'swap', `Swap: ${nameOf(driver)} drives instead of ${nameOf(next)}.`));
+      const ask = el('fieldset', 'owe');
+      ask.append(el('legend', 'sr', 'How does this swap count?'),
+        choice('radio', 'owe', 'yes', p.owe, `${nameOf(next)} owes ${nameOf(driver)} a turn`, `Paid back later, in any group they are both in. ${nameOf(next)}'s place in the rotation stays.`),
+        choice('radio', 'owe', 'no', !p.owe, `Counts as ${nameOf(driver)}'s own turn`, `Nothing owed. ${nameOf(next)} moves up the rotation.`));
+      result.append(ask);
+    }
     $('#drivers').replaceChildren(...q.map(s => choice('radio', 'driver', s.id, s.id === driver, nameOf(s.id),
-      s.id === q[0].id ? 'Next in rotation' : '')));
+      s.id === next ? 'Next in rotation' : s.id === p.payer ? `Owes ${nameOf(next)} a turn` : '')));
   }
   const form = $('#day-form');
   if (document.activeElement !== form.elements.note) form.elements.note.value = draft.note;
@@ -151,6 +176,7 @@ $('#day-form').addEventListener('change', ev => {
     if (input.checked && draft.present.size >= MAX_POOL) { input.checked = false; return; }
     input.checked ? draft.present.add(input.value) : draft.present.delete(input.value);
     draft.driver = null; // a new group starts from its own rotation
+    draft.owe = null;
     draft.unfilled = false;
   }
   if (input.name === 'unfilled') {
@@ -159,7 +185,8 @@ $('#day-form').addEventListener('change', ev => {
     draft.driver = null;
     draft.present = input.checked ? new Set() : usualPresent();
   }
-  if (input.name === 'driver') draft.driver = input.value;
+  if (input.name === 'driver') { draft.driver = input.value; draft.owe = null; }
+  if (input.name === 'owe') draft.owe = input.value === 'yes';
   if (input.name === 'holiday') {
     draft.holiday = input.checked;
     draft.unfilled = false;
@@ -183,9 +210,10 @@ $('#day-form').onsubmit = ev => {
   const present = groupOf(records, draft.present);
   if (present.length > MAX_POOL) { $('#day-form .error').textContent = `Only ${MAX_POOL} people fit in the car pool. Untick someone.`; return; }
   $('#day-form .error').textContent = '';
-  const driver = present.length < 2 ? null : draft.driver ?? queue(records, present, date)[0].id;
+  const p = present.length < 2 ? null : plan(present);
   try {
-    const day = { id: `day:${date}`, type: 'day', date, present, driver, note: draft.note.trim() };
+    const day = { id: `day:${date}`, type: 'day', date, present, driver: p?.driver ?? null, note: draft.note.trim() };
+    if (p?.for) day.for = p.for;
     commit(draft.holiday ? { ...day, present: [], driver: null, holiday: true } : day);
   } catch {
     $('#day-form .error').textContent = 'Could not save: this browser is out of storage.';
@@ -248,7 +276,7 @@ function renderGroups() {
       : g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet';
     const head = el('div', 'group-head', el('div', 'group-title', el('h3', '', groupName(g.ids)), el('span', 'muted', summary)));
     const order = el('ol', 'order', ...q.map((s, i) => {
-      const mine = trips?.filter(d => d.driver === s.id);
+      const mine = trips?.filter(d => turnOf(d) === s.id);
       const detail = mine ? `${plural(mine.length, 'turn')}${mine.length ? ` · last ${shortDate(mine[0].date)}` : ''}`
         : `${plural(s.turns, 'turn')}${s.last ? ` · last ${shortDate(s.last)}` : ''}`;
       return el('li', i ? '' : 'first', el('span', '', nameOf(s.id), i ? '' : el('small', 'badge', 'Next')), el('span', 'muted', detail));
@@ -270,6 +298,10 @@ function renderGroups() {
     card.dataset.key = key;
     return card;
   }));
+  const debts = owed(records);
+  $('#owed-list').hidden = !debts.length;
+  $('#owed-list').replaceChildren(el('h3', '', 'Turns owed'), ...debts.map(o => el('p', '', `${nameOf(o.from)} owes ${nameOf(o.to)} ${plural(o.n, 'turn')}`)),
+    el('p', 'muted', 'Paid back in any group they are both in, on the next turn of the person owed.'));
   if (!all.length) $('#group-list').append(el('p', 'empty', 'Add at least two members in Settings to see groups.'));
   else if (!list.length) $('#group-list').append(el('p', 'empty', 'No group travelled in this month.'));
   else if (filtered) $('#group-list').append(el('p', 'muted hint', 'To move groups, choose All months and All groups.'));
@@ -347,9 +379,10 @@ function renderHistory() {
     const label = el('span', '', shortDate(d.date));
     const what = d.unfilled ? 'Not entered yet' : d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
     label.append(el('small', '', [what, d.note].filter(Boolean).join(' · ')));
-    const right = el('span', 'right', d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) : d.present.length === 1 ? `No car pool · ${nameOf(d.present[0])}` : 'No car pool');
+    const right = el('span', 'right', d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) + (d.for ? ` for ${nameOf(d.for)}` : '') : d.present.length === 1 ? `No car pool · ${nameOf(d.present[0])}` : 'No car pool');
     if (d.unfilled) right.classList.add('todo-label');
-    if (isSwap(queue(records, d.present, d.date), d.driver)) right.append(el('small', 'badge', 'Swap'));
+    const tag = badge(records, d);
+    if (tag) right.append(el('small', `badge ${tag.toLowerCase()}`, tag));
     const row = el('button', 'entry', label, right);
     row.type = 'button';
     row.onclick = () => { tab = 'day'; goTo(d.date); };
@@ -393,13 +426,14 @@ function renderTable() {
   const dateOnly = iso => asDate(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   $('#day-table tbody').replaceChildren(...list.map(d => {
     const who = d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.present.length ? groupName(d.present) : 'Nobody in';
-    const driver = d.unfilled || d.holiday ? '' : d.driver ? nameOf(d.driver) : 'No car pool';
+    const driver = d.unfilled || d.holiday ? '' : d.driver ? nameOf(d.driver) + (d.for ? ` for ${nameOf(d.for)}` : '') : 'No car pool';
     const tr = document.createElement('tr');
     if (d.unfilled) tr.className = 'todo-row';
     if (d.holiday) tr.className = 'holiday-row';
     const day = asDate(d.date).toLocaleDateString(undefined, { weekday: 'short' });
     for (const text of [dateOnly(d.date), day, who, driver, d.note]) tr.append(el('td', '', text));
-    if (isSwap(queue(records, d.present, d.date), d.driver)) tr.cells[3].append(' ', el('small', 'badge', 'Swap'));
+    const tag = badge(records, d);
+    if (tag) tr.cells[3].append(' ', el('small', `badge ${tag.toLowerCase()}`, tag));
     tr.tabIndex = 0;
     tr.title = 'Open this day';
     tr.onclick = tr.onkeydown = ev => { if (ev.type === 'keydown' && ev.key !== 'Enter') return; tab = 'day'; goTo(d.date); };

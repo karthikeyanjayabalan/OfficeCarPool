@@ -1,6 +1,7 @@
 // Pure data logic. Every synced item is a record: {id, type, updatedAt, deleted?, ...}.
 //   member: {name, active, order}          active is false once a temporary member has left
-//   day:    {date, present: [memberId], driver: memberId | null, note, holiday?}   a holiday has nobody present
+//   day:    {date, present: [memberId], driver: memberId | null, note, holiday?, for?}   a holiday has nobody present
+//           for: on a turn swapped to be paid back, or a payback, the person whose turn it was
 //   layout: {id: 'layout:groups', order: [groupKey]}   the order the user placed the groups in
 
 // One car takes at most this many people on a driving day.
@@ -18,7 +19,8 @@ export function validRecord(r) {
   if (r.type === 'day') {
     return isDate(r.date) && r.id === `day:${r.date}` && Array.isArray(r.present) && r.present.every(p => typeof p === 'string')
       && new Set(r.present).size === r.present.length && r.present.length <= MAX_POOL && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string'
-      && (r.holiday === undefined || (r.holiday === true && !r.present.length && r.driver === null));
+      && (r.holiday === undefined || (r.holiday === true && !r.present.length && r.driver === null))
+      && (r.for === undefined || (r.driver !== null && r.for !== r.driver && r.present.includes(r.for)));
   }
   if (r.type === 'layout') return r.id === GROUP_ORDER && Array.isArray(r.order) && r.order.every(k => typeof k === 'string');
   return false;
@@ -69,17 +71,21 @@ export function groupOf(records, present) {
 }
 export const groupKey = ids => [...ids].sort().join('+');
 
+// Whose turn a trip counts as: the person driven for, when the turn is to be paid back
+// (or is a payback), otherwise the driver.
+export const turnOf = d => d.for ?? d.driver;
+
 // Who drives next in this group, then after them, for a day on `date`.
-// Each group keeps its own rotation: whoever drove longest ago in this group goes first, and
-// anyone who has not driven in it yet goes before them, in joining order. A swap therefore
-// counts as a turn for the person who actually drove.
+// Each group keeps its own rotation: whoever had a turn longest ago in this group goes first, and
+// anyone who has not had one in it yet goes before them, in joining order. A plain swap counts
+// as a turn for the person who actually drove; one to be paid back counts for the person driven for.
 export function queue(records, present, date = '9999-12-31') {
   const group = groupOf(records, present);
   const key = groupKey(group);
   const stats = new Map(group.map((id, i) => [id, { id, rank: i, last: '', turns: 0 }]));
   for (const d of days(records)) {
     if (d.date >= date || !d.driver || groupKey(d.present) !== key) continue;
-    const s = stats.get(d.driver);
+    const s = stats.get(turnOf(d));
     s.turns++;
     if (d.date > s.last) s.last = d.date;
   }
@@ -90,6 +96,42 @@ export function queue(records, present, date = '9999-12-31') {
 // among people who have not is only joining order, so their first drive is never a swap.
 export function isSwap(q, driver) {
   return !!driver && q[0]?.id !== driver && (q.find(s => s.id === driver)?.turns ?? 0) > 0;
+}
+
+// Turns people owe each other before `date`, across all groups: [{from, to, n}], `from` owes `to` n turns.
+// Each day with `for` means the driver drove for that person, who owes them a turn; driving back cancels it.
+export function owed(records, date = '9999-12-31') {
+  const net = new Map();
+  for (const d of days(records)) {
+    if (d.date >= date || !d.for) continue;
+    const [a, b] = [d.for, d.driver].sort();
+    net.set(`${a}>${b}`, (net.get(`${a}>${b}`) ?? 0) + (a === d.for ? 1 : -1));
+  }
+  return [...net].filter(([, n]) => n).map(([k, n]) => {
+    const [a, b] = k.split('>');
+    return n > 0 ? { from: a, to: b, n } : { from: b, to: a, n: -n };
+  });
+}
+const owes = (list, from, to) => list.find(o => o.from === from && o.to === to)?.n ?? 0;
+
+// The rotation for a day, and who should drive: if someone present owes the person next in turn,
+// they drive for them to pay it back, whichever group the turn was owed in.
+export function suggest(records, present, date) {
+  const q = queue(records, present, date);
+  const next = q[0].id;
+  const debts = owed(records, date);
+  const payer = present.filter(p => p !== next && owes(debts, p, next) > 0)
+    .sort((a, b) => owes(debts, b, next) - owes(debts, a, next))[0] ?? null;
+  return { q, next, payer, debts };
+}
+// Whether `driver` taking `next`'s turn on `date` pays back a turn they owe them.
+export const repays = (records, date, driver, next) => owes(owed(records, date), driver, next) > 0;
+
+// The badge for a day: 'Payback' when the driver repaid a turn, 'Swap' when someone drove out of turn.
+export function badge(records, d) {
+  if (!d.driver) return '';
+  if (d.for) return repays(records, d.date, d.driver, d.for) ? 'Payback' : 'Swap';
+  return isSwap(queue(records, d.present, d.date), d.driver) ? 'Swap' : '';
 }
 
 // Groups worth showing: every combination of two to MAX_POOL current members, plus any group used before.
@@ -139,7 +181,7 @@ export const dayKind = d => (d.unfilled ? 'unfilled' : d.holiday ? 'holiday' : d
 // list: the days to include, newest first (all days by default).
 export function toCsv(records, list = days(records)) {
   const name = Object.fromEntries(members(records).map(m => [m.id, m.name]));
-  const rows = [...list].reverse().map(d => [d.date, d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? name[d.driver] ?? '?' : '', d.note]);
+  const rows = [...list].reverse().map(d => [d.date, d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? (name[d.driver] ?? '?') + (d.for ? ` (for ${name[d.for] ?? '?'})` : '') : '', d.note]);
   return csv([['Date', 'Present', 'Driver', 'Note'], ...rows]);
 }
 

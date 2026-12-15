@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groups, merge, parseData, put, queue, serialize, toCsv } from '../js/core.js';
+import { badge, groups, merge, owed, parseData, put, queue, serialize, suggest, toCsv, validRecord } from '../js/core.js';
 import { checkRepo, syncOnce } from '../js/sync.js';
 
 const member = (id, name, order, active = true) => ({ id, type: 'member', name, active, order });
@@ -191,4 +191,39 @@ test('weekdays with nothing recorded are listed as yet to fill', async () => {
   assert.equal(dayKind(missed[0]), 'unfilled');
   assert.equal(toCsv(r, missed.slice(0, 1)), 'Date,Present,Driver,Note\r\n2026-12-14,Yet to fill,,');
   assert.equal(unfilled(r, '2026-01-01', '2026-12-31').length + 2, 261); // 261 weekdays in 2026
+});
+
+test('a swap to be paid back keeps the order, and is repaid on the next turn of the person owed, in any group', () => {
+  // R, K, J in joining order. Mon R, Tue K, Wed J's car broke so K drove for J.
+  let r = [member('r', 'R', 1), member('k', 'K', 2), member('j', 'J', 3)].reduce((all, m) => put(all, m), {});
+  const swap = { ...day('2026-12-09', ['r', 'k', 'j'], 'k'), for: 'j' };
+  assert.ok(validRecord(put({}, swap)['day:2026-12-09']));
+  r = record(r, day('2026-12-07', ['r', 'k', 'j'], 'r'), day('2026-12-08', ['r', 'k', 'j'], 'k'), swap);
+  assert.deepEqual(owed(r), [{ from: 'j', to: 'k', n: 1 }]);
+  assert.equal(badge(r, r['day:2026-12-09']), 'Swap');
+  // Thu: the order stays, so R is next, and nobody owes R.
+  assert.deepEqual(suggest(r, ['r', 'k', 'j'], '2026-12-10').next, 'r');
+  assert.equal(suggest(r, ['r', 'k', 'j'], '2026-12-10').payer, null);
+  r = record(r, day('2026-12-10', ['r', 'k', 'j'], 'r'));
+  // Fri: K's turn in RKJ, so J is suggested to pay it back.
+  const fri = suggest(r, ['r', 'k', 'j'], '2026-12-11');
+  assert.deepEqual([fri.next, fri.payer], ['k', 'j']);
+  // ...or the payback can happen in KJ instead, on K's turn there.
+  r = record(r, day('2026-12-01', ['k', 'j'], 'j')); // last KJ trip: J drove, so K is next in KJ
+  const kj = suggest(r, ['k', 'j'], '2026-12-11');
+  assert.deepEqual([kj.next, kj.payer], ['k', 'j']);
+  r = record(r, { ...day('2026-12-11', ['k', 'j'], 'j'), for: 'k' });
+  assert.deepEqual(owed(r), []);
+  assert.equal(badge(r, r['day:2026-12-11']), 'Payback');
+  // The payback counts as K's turn in KJ, so J is next there; RKJ is untouched: K is still next in it.
+  assert.equal(next(r, ['k', 'j'], '2026-12-14')[0], 'j');
+  assert.equal(next(r, ['r', 'k', 'j'], '2026-12-14')[0], 'k');
+});
+
+test('a day can only count for someone present who is not the driver', () => {
+  const ok = d => validRecord(put({}, d)[d.id]);
+  assert.equal(ok({ ...day('2026-12-09', ['a', 'b'], 'a'), for: 'c' }), false);
+  assert.equal(ok({ ...day('2026-12-09', ['a', 'b'], 'a'), for: 'a' }), false);
+  assert.equal(ok({ ...day('2026-12-09', ['a'], null), for: 'a' }), false);
+  assert.equal(ok({ ...day('2026-12-09', ['a', 'b'], 'a'), for: 'b' }), true);
 });

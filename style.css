@@ -125,3 +125,9 @@ dialog label input { width: 100%; font-size: 16px; }
 #day-table .todo-row td { opacity: .55; font-style: italic; }
 #day-table .holiday-row td:nth-child(3) { font-weight: 600; }
 #day-table th + th, #day-table td + td { border-left: 1px solid var(--line); }
+.owed { font-weight: 600; font-size: .9rem; }
+.owe { border: 0; padding: 0; margin: .5rem 0 0; display: grid; gap: .4rem; }
+.owed-card { margin-bottom: .75rem; }
+.owed-card h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.owed-card p { margin: .15rem 0; }
+.badge.payback { background: #1d7a46; }

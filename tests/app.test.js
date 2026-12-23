@@ -170,6 +170,16 @@ test('a holiday is recorded with nobody present and moves no rotation', () => {
   assert.throws(() => parseData(serialize(record(team(), { ...day('2026-12-09', ['a', 'b'], 'a'), holiday: true }))), /damaged/);
 });
 
+test('a trip to Zyed Sports City is kept with the day and moves no rotation', () => {
+  const trip = zsc => record(team(), { ...day('2026-12-07', ['a', 'b', 'c'], 'a'), note: 'late', zsc });
+  assert.deepEqual(next(trip('b'), ['a', 'b', 'c'], '2026-12-08'), ['b', 'c', 'a']);
+  assert.deepEqual(parseData(serialize(trip('b'))), trip('b'));
+  assert.match(toCsv(trip('b')), /To Zyed Sports City: B · late$/);
+  assert.match(toCsv(trip(true)), /To Zyed Sports City · late$/);
+  assert.throws(() => parseData(serialize(trip('d'))), /damaged/);
+  assert.throws(() => parseData(serialize(record(team(), { ...day('2026-12-07', [], null), zsc: true }))), /damaged/);
+});
+
 test('days are filtered by group, holiday or no car pool, and export only those', async () => {
   const { dayKind, days } = await import('../js/core.js');
   const r = record(team(), day('2026-12-07', ['b', 'a'], 'a'), day('2026-12-08', ['a', 'b', 'c'], 'b'),

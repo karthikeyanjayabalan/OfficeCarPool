@@ -12,6 +12,7 @@ An installable app for phone and desktop that tracks whose turn it is to drive. 
 - These rules apply from 1 September 2026 (`FIXED_FROM` in `js/core.js`). Earlier days are judged by separate rotations for every exact group.
 - Next in rotation is whoever drove longest ago in it; anyone who has not driven in it yet goes first, in the order they joined.
 - A **swap** (someone else drives) counts as a turn for whoever actually drove.
+- **To Zyed Sports City** can be ticked on any day someone is in, with who went if you like. It moves no rotation.
 - Days with one person or nobody are recorded without a driver and move no rotation.
 - Temporary members can be marked as left. Their past groups stay in the history.
 

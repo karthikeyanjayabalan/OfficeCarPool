@@ -1,4 +1,4 @@
-import { MAX_POOL, badge, comboName, combos, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, rotationOf, serialize, suggest, tempStats, toCsv, turnOf, unfilled } from './core.js';
+import { MAX_POOL, badge, comboName, combos, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, rotationOf, serialize, suggest, tempStats, toCsv, turnOf, unfilled, noteText, ZSC } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -69,7 +69,7 @@ function freshDraft() {
   // A day not entered yet starts as "Yet to fill", with nobody ticked.
   // owe: on a swap, whether the person whose turn it was pays it back later (null: not chosen yet).
   return { date, present: new Set(saved?.present ?? []), driver: saved?.driver ?? null, note: saved?.note ?? '',
-    owe: saved?.driver ? !!saved.for : null, holiday: !!saved?.holiday, unfilled: !saved };
+    owe: saved?.driver ? !!saved.for : null, holiday: !!saved?.holiday, unfilled: !saved, zsc: saved?.zsc ?? false };
 }
 // Everyone current, unless that is more than one car takes.
 function usualPresent() {
@@ -128,6 +128,20 @@ function comboBox(ids) {
   return el('div', 'present-group combo', label, select);
 }
 
+// Who goes to Zyed Sports City: anyone in except the driver, or left open.
+function zscBox() {
+  const present = groupOf(records, draft.present);
+  const driver = present.length < 2 ? null : plan(present).driver;
+  const ids = present.filter(id => id !== driver);
+  if (!ids.includes(draft.zsc)) draft.zsc = true;
+  const box = el('div', 'present-group', el('p', 'label', `${ZSC}: who? (optional)`),
+    el('div', 'checks', ...ids.map(id => choice('radio', 'zsc-who', id, draft.zsc === id, nameOf(id))),
+      choice('radio', 'zsc-who', '', draft.zsc === true, 'Not specified')));
+  box.setAttribute('role', 'radiogroup');
+  box.setAttribute('aria-label', 'Who goes to Zyed Sports City');
+  return box;
+}
+
 function renderDay() {
   if (!draft || draft.date !== date) draft = freshDraft();
   const saved = dayRecord(date);
@@ -154,6 +168,10 @@ function renderDay() {
   holiday.classList.add('holiday');
   const todo = choice('checkbox', 'unfilled', 'yes', draft.unfilled, 'Yet to fill', 'Not entered yet');
   todo.classList.add('todo');
+  // Goes with the members, unlike Holiday and Yet to fill: someone has to be in.
+  if (!draft.present.size) draft.zsc = false;
+  const zsc = choice('checkbox', 'zsc', 'yes', !!draft.zsc, ZSC, draft.present.size ? '' : 'Tick who is in first');
+  zsc.querySelector('input').disabled = !draft.present.size;
   const section = (title, boxes) => {
     const group = el('div', 'present-group', el('p', 'label', title), el('div', 'checks', ...boxes));
     group.setAttribute('role', 'group');
@@ -163,7 +181,8 @@ function renderDay() {
   const fixed = shown.filter(m => !m.temp);
   const temps = shown.filter(m => m.temp).sort((a, b) => a.name.localeCompare(b.name));
   $('#present').replaceChildren(...(fixed.length ? [section('Fixed', fixed.map(memberBox))] : []), comboBox(shown.map(m => m.id)),
-    ...(temps.length ? [section('Temp', temps.map(memberBox))] : []), section('Others', [holiday, todo]));
+    ...(temps.length ? [section('Temp', temps.map(memberBox))] : []), section('Others', [holiday, todo, zsc]),
+    ...(draft.zsc ? [zscBox()] : []));
   $('#pool-limit').textContent = draft.holiday ? '' : full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
     : shown.length > MAX_POOL ? `Tick up to ${MAX_POOL} people.` : '';
 
@@ -237,6 +256,8 @@ $('#day-form').addEventListener('change', ev => {
     draft.present = input.checked ? new Set() : usualPresent();
   }
   if (input.name === 'driver') { draft.driver = input.value; draft.owe = null; }
+  if (input.name === 'zsc') draft.zsc = input.checked;
+  if (input.name === 'zsc-who') draft.zsc = input.value || true;
   if (input.name === 'owe') draft.owe = input.value === 'yes';
   if (input.name === 'holiday') {
     draft.holiday = input.checked;
@@ -266,6 +287,7 @@ $('#day-form').onsubmit = ev => {
   try {
     const day = { id: `day:${date}`, type: 'day', date, present, driver: p?.driver ?? null, note: draft.note.trim() };
     if (p?.for) day.for = p.for;
+    if (draft.zsc) day.zsc = draft.zsc;
     commit(draft.holiday ? { ...day, present: [], driver: null, holiday: true } : day);
   } catch {
     $('#day-form .error').textContent = 'Could not save: this browser is out of storage.';
@@ -468,7 +490,7 @@ function renderHistory() {
   $('#history-list').replaceChildren(...list.map(d => {
     const label = el('span', '', shortDate(d.date));
     const what = d.unfilled ? 'Not entered yet' : d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
-    label.append(el('small', '', [comboName(records, d.present), what, d.note].filter(Boolean).join(' · ')));
+    label.append(el('small', '', [comboName(records, d.present), what, noteText(records, d)].filter(Boolean).join(' · ')));
     const right = el('span', 'right', d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) + (d.for ? ` for ${nameOf(d.for)}` : '') : d.present.length === 1 ? `No car pool · ${nameOf(d.present[0])}` : 'No car pool');
     if (d.unfilled) right.classList.add('todo-label');
     const tag = badge(records, d);
@@ -526,7 +548,7 @@ function renderTable() {
     if (d.unfilled) tr.className = 'todo-row';
     if (d.holiday) tr.className = 'holiday-row';
     const day = asDate(d.date).toLocaleDateString(undefined, { weekday: 'short' });
-    for (const text of [dateOnly(d.date), day, who, driver, comboName(records, d.present) ?? '', d.note]) tr.append(el('td', '', text));
+    for (const text of [dateOnly(d.date), day, who, driver, comboName(records, d.present) ?? '', noteText(records, d)]) tr.append(el('td', '', text));
     tr.cells[4].className = 'combo-cell';
     const tag = badge(records, d);
     if (tag) tr.cells[3].append(' ', el('small', `badge ${tag.toLowerCase()}`, tag));

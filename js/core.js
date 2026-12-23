@@ -1,7 +1,8 @@
 // Pure data logic. Every synced item is a record: {id, type, updatedAt, deleted?, ...}.
 //   member: {name, active, order, temp?}   active is false once a member has left; temp marks a temporary member
-//   day:    {date, present: [memberId], driver: memberId | null, note, holiday?, for?}   a holiday has nobody present
+//   day:    {date, present: [memberId], driver: memberId | null, note, holiday?, for?, zsc?}   a holiday has nobody present
 //           for: on a turn swapped to be paid back, or a payback, the person whose turn it was
+//           zsc: someone went to Zyed Sports City: their memberId, or true when it is not said who
 //   layout: {id: 'layout:groups', order: [groupKey]}   the order the user placed the groups in
 
 // One car takes at most this many people on a driving day.
@@ -25,6 +26,7 @@ export function validRecord(r) {
     return isDate(r.date) && r.id === `day:${r.date}` && Array.isArray(r.present) && r.present.every(p => typeof p === 'string')
       && new Set(r.present).size === r.present.length && r.present.length <= MAX_POOL && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string'
       && (r.holiday === undefined || (r.holiday === true && !r.present.length && r.driver === null))
+      && (r.zsc === undefined || (r.zsc === true && r.present.length > 0) || (typeof r.zsc === 'string' && r.present.includes(r.zsc)))
       && (r.for === undefined || (r.driver !== null && r.for !== r.driver && r.present.includes(r.for)));
   }
   if (r.type === 'layout') return r.id === GROUP_ORDER && Array.isArray(r.order) && r.order.every(k => typeof k === 'string');
@@ -240,10 +242,17 @@ function csv(rows) {
 // Which history filter a day belongs to: 'holiday', 'none' (fewer than two in), or its group key.
 export const dayKind = d => (d.unfilled ? 'unfilled' : d.holiday ? 'holiday' : d.present.length < 2 ? 'none' : groupKey(d.present));
 
+export const ZSC = 'To Zyed Sports City';
+// The day's note as shown in lists, starting with the trip to Zyed Sports City if there was one.
+export function noteText(records, d) {
+  const who = typeof d.zsc === 'string' ? `: ${records[d.zsc]?.name ?? '?'}` : '';
+  return [d.zsc ? ZSC + who : '', d.note].filter(Boolean).join(' · ');
+}
+
 // list: the days to include, newest first (all days by default).
 export function toCsv(records, list = days(records)) {
   const name = Object.fromEntries(members(records).map(m => [m.id, m.name]));
-  const rows = [...list].reverse().map(d => [d.date, d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? (name[d.driver] ?? '?') + (d.for ? ` (for ${name[d.for] ?? '?'})` : '') : '', comboName(records, d.present) ?? '', d.note]);
+  const rows = [...list].reverse().map(d => [d.date, d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? (name[d.driver] ?? '?') + (d.for ? ` (for ${name[d.for] ?? '?'})` : '') : '', comboName(records, d.present) ?? '', noteText(records, d)]);
   return csv([['Date', 'Present', 'Driver', 'Combo', 'Note'], ...rows]);
 }
 

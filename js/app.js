@@ -524,6 +524,26 @@ $('#export').onclick = () => {
 // One row per weekday of the chosen month or year, oldest first, like a spreadsheet. Weekdays not entered show as Yet to fill.
 const TABLE_KEY = 'carpool:table-month';
 let tableCombo = 'all';
+let tableText = '';
+// Column filters with a fixed set of choices. values: what a day counts under in that column.
+const COLUMNS = {
+  day: { all: 'All days', values: d => [String(asDate(d.date).getDay())], label: v => asDate(`2026-06-0${v}`).toLocaleDateString(undefined, { weekday: 'long' }) },
+  driver: { all: 'All drivers', values: d => d.unfilled || d.holiday ? [] : [d.driver ?? 'none'], label: v => v === 'none' ? 'No car pool' : nameOf(v) },
+  office: { all: 'Anyone', values: d => d.unfilled ? ['todo'] : d.holiday ? ['holiday'] : d.present.length ? d.present : ['nobody'],
+    label: v => ({ todo: 'Yet to fill', holiday: 'Holiday', nobody: 'Nobody in' })[v] ?? nameOf(v) },
+  zsc: { all: 'All', values: d => d.unfilled || d.holiday ? [] : [!d.zsc ? 'blank' : d.zsc === true ? 'open' : d.zsc], label: v => ({ blank: 'Blank', open: 'Not specified' })[v] ?? nameOf(v) },
+};
+const tablePick = Object.fromEntries(Object.keys(COLUMNS).map(k => [k, 'all']));
+function fillColumnFilter(key, list) {
+  const { all, values, label } = COLUMNS[key];
+  const count = new Map();
+  for (const d of list) for (const v of values(d)) count.set(v, (count.get(v) ?? 0) + 1);
+  if (!count.has(tablePick[key])) tablePick[key] = 'all';
+  const order = [...members(records).map(m => m.id), 'none', 'holiday', 'nobody', 'open', 'blank', 'todo'];
+  const rank = v => key === 'day' ? Number(v) : order.indexOf(v);
+  $(`#table-${key}`).replaceChildren(new Option(all, 'all'), ...[...count].sort((a, b) => rank(a[0]) - rank(b[0])).map(([v, n]) => new Option(`${label(v)} (${n})`, v)));
+  $(`#table-${key}`).value = tablePick[key];
+}
 let tableMonth = localStorage.getItem(TABLE_KEY) || ''; // '2026-12', or '2026' for all its months
 function renderTable() {
   const entered = days(records);
@@ -535,9 +555,14 @@ function renderTable() {
   $('#table-month').replaceChildren(...years.map(y => new Option(`All months (${y})`, y, false, y === tableMonth)), ...opts.map(([ym, n]) => new Option(`${monthName(ym)} (${filled(ym)} of ${n})`, ym, false, ym === tableMonth)));
   const inTable = all.filter(d => d.date.startsWith(tableMonth)).sort((a, b) => a.date.localeCompare(b.date));
   tableCombo = fillComboFilter($('#table-combo'), inTable, tableCombo);
-  const list = inTable.filter(d => hasCombo(d, tableCombo));
+  for (const key in COLUMNS) fillColumnFilter(key, inTable);
+  const text = tableText.trim().toLowerCase();
+  const list = inTable.filter(d => hasCombo(d, tableCombo) && (d.note ?? '').toLowerCase().includes(text)
+    && Object.keys(COLUMNS).every(k => tablePick[k] === 'all' || COLUMNS[k].values(d).includes(tablePick[k])));
+  const filtered = !!text || tableCombo !== 'all' || Object.values(tablePick).some(v => v !== 'all');
+  $('#table-reset').hidden = !filtered;
   const todo = list.filter(d => d.unfilled).length;
-  $('#table-count').textContent = tableCombo !== 'all' ? `${plural(list.length, 'day')} as ${comboName(records, tableCombo.split('+'))}` : list.length ? `${plural(list.length - todo, 'day')} entered · ${todo} yet to fill` : 'Nothing recorded yet.';
+  $('#table-count').textContent = filtered ? `${list.length} of ${plural(inTable.length, 'day')} shown` : list.length ? `${plural(list.length - todo, 'day')} entered · ${todo} yet to fill` : 'Nothing recorded yet.';
   const dateText = iso => asDate(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   $('#day-table tbody').replaceChildren(...list.map(d => {
     const who = d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.present.length ? groupName(d.present) : 'Nobody in';
@@ -555,6 +580,15 @@ function renderTable() {
     return tr;
   }));
 }
+for (const key in COLUMNS) $(`#table-${key}`).onchange = ev => { tablePick[key] = ev.target.value; renderTable(); };
+$('#table-text').oninput = ev => { tableText = ev.target.value; renderTable(); };
+$('#table-reset').onclick = () => {
+  tableCombo = 'all';
+  tableText = $('#table-text').value = '';
+  for (const key in tablePick) tablePick[key] = 'all';
+  renderTable();
+  $('#table-month').focus();
+};
 $('#table-combo').onchange = ev => { tableCombo = ev.target.value; renderTable(); };
 $('#table-month').onchange = ev => { tableMonth = ev.target.value; localStorage.setItem(TABLE_KEY, tableMonth); renderTable(); };
 

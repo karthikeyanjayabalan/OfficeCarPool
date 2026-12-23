@@ -86,11 +86,12 @@
   <section id="table" aria-label="Table view" hidden>
     <div class="list-head">
       <label class="filter"><span class="sr">Month</span><select id="table-month"></select></label>
-      <label class="filter"><span class="sr">Combo</span><select id="table-combo"></select></label>
+      <button id="table-reset" type="button" class="quiet reset" hidden>Reset</button>
     </div>
     <p id="table-count" class="muted count"></p>
     <div class="table-wrap"><table id="day-table">
-      <thead><tr><th scope="col">Date</th><th scope="col">Driver</th><th scope="col">Combo</th><th scope="col">In the office</th><th scope="col"><abbr title="To Zyed Sports City">ZSC</abbr></th><th scope="col">Remarks</th></tr></thead>
+      <thead><tr><th scope="col">Date</th><th scope="col">Driver</th><th scope="col">Combo</th><th scope="col">In the office</th><th scope="col"><abbr title="To Zyed Sports City">ZSC</abbr></th><th scope="col">Remarks</th></tr>
+        <tr class="column-filters"><th><select id="table-day" aria-label="Filter by weekday"></select></th><th><select id="table-driver" aria-label="Filter by driver"></select></th><th><select id="table-combo" aria-label="Filter by combo"></select></th><th><select id="table-office" aria-label="Filter by who is in the office"></select></th><th><select id="table-zsc" aria-label="Filter by who went to Zyed Sports City"></select></th><th><input id="table-text" type="search" placeholder="Search" aria-label="Search remarks" autocomplete="off"></th></tr></thead>
       <tbody></tbody>
     </table></div>
   </section>

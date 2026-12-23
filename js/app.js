@@ -119,16 +119,25 @@ function renderDay() {
   // Current members, plus anyone recorded that day who has since left.
   const shown = all.filter(m => m.active || draft.present.has(m.id));
   const full = draft.present.size >= MAX_POOL;
-  $('#present').replaceChildren(...shown.map(m => {
+  const memberBox = m => {
     const box = choice('checkbox', 'present', m.id, draft.present.has(m.id), m.name, m.active ? '' : 'Left');
     box.querySelector('input').disabled = draft.holiday || (full && !draft.present.has(m.id));
     return box;
-  }));
+  };
   const holiday = choice('checkbox', 'holiday', 'yes', draft.holiday, 'Holiday', 'Office closed');
   holiday.classList.add('holiday');
   const todo = choice('checkbox', 'unfilled', 'yes', draft.unfilled, 'Yet to fill', 'Not entered yet');
   todo.classList.add('todo');
-  $('#present').append(holiday, todo);
+  const section = (title, boxes) => {
+    const group = el('div', 'present-group', el('p', 'label', title), el('div', 'checks', ...boxes));
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', title);
+    return group;
+  };
+  const fixed = shown.filter(m => !m.temp);
+  const temps = shown.filter(m => m.temp).sort((a, b) => a.name.localeCompare(b.name));
+  $('#present').replaceChildren(...(fixed.length ? [section('Fixed', fixed.map(memberBox))] : []),
+    ...(temps.length ? [section('Temp', temps.map(memberBox))] : []), section('Others', [holiday, todo]));
   $('#pool-limit').textContent = draft.holiday ? '' : full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
     : shown.length > MAX_POOL ? `Tick up to ${MAX_POOL} people.` : '';
 

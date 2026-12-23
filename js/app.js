@@ -540,18 +540,17 @@ function renderTable() {
   const list = inTable.filter(d => hasCombo(d, tableCombo));
   const todo = list.filter(d => d.unfilled).length;
   $('#table-count').textContent = tableCombo !== 'all' ? `${plural(list.length, 'day')} as ${comboName(records, tableCombo.split('+'))}` : list.length ? `${plural(list.length - todo, 'day')} entered · ${todo} yet to fill` : 'Nothing recorded yet.';
-  const dateOnly = iso => asDate(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  const dateText = iso => asDate(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   $('#day-table tbody').replaceChildren(...list.map(d => {
     const who = d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.present.length ? groupName(d.present) : 'Nobody in';
     const driver = d.unfilled || d.holiday ? '' : d.driver ? nameOf(d.driver) + (d.for ? ` for ${nameOf(d.for)}` : '') : 'No car pool';
     const tr = document.createElement('tr');
     if (d.unfilled) tr.className = 'todo-row';
     if (d.holiday) tr.className = 'holiday-row';
-    const day = asDate(d.date).toLocaleDateString(undefined, { weekday: 'short' });
-    for (const text of [dateOnly(d.date), day, who, driver, comboName(records, d.present) ?? '', noteText(records, d)]) tr.append(el('td', '', text));
-    tr.cells[4].className = 'combo-cell';
+    const zsc = !d.zsc ? '' : d.zsc === true ? 'Not specified' : nameOf(d.zsc);
+    for (const text of [dateText(d.date), driver, comboName(records, d.present) ?? '', who, zsc, d.note ?? '']) tr.append(el('td', '', text));
     const tag = badge(records, d);
-    if (tag) tr.cells[3].append(' ', el('small', `badge ${tag.toLowerCase()}`, tag));
+    if (tag) tr.cells[1].append(' ', el('small', `badge ${tag.toLowerCase()}`, tag));
     tr.tabIndex = 0;
     tr.title = 'Open this day';
     tr.onclick = tr.onkeydown = ev => { if (ev.type === 'keydown' && ev.key !== 'Enter') return; tab = 'day'; goTo(d.date); };

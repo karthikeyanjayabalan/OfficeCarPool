@@ -92,7 +92,6 @@ legend { font-weight: 600; padding: 0; margin-bottom: .5rem; }
 .filter select { flex: 1; min-width: 0; color: var(--ink); font-size: 16px; }
 @media (max-width: 480px) { .filter { flex-basis: 42%; } }
 .count { margin-bottom: .25rem; }
-.combo-cell { white-space: nowrap; }
 .entry { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 1rem; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: .7rem .25rem; }
 .entry:hover { background: var(--surface); }
 .entry > span:first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -124,12 +123,13 @@ dialog label input { width: 100%; font-size: 16px; }
 #day-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 #day-table th, #day-table td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 #day-table th { position: sticky; top: 0; background: var(--track); font-weight: 600; white-space: nowrap; }
-#day-table td:nth-child(-n+2), #day-table td:nth-child(4) { white-space: nowrap; }
+#day-table td:nth-child(-n+3), #day-table td:nth-child(5) { white-space: nowrap; }
+#day-table abbr { text-decoration: none; }
 #day-table td:last-child { min-width: 12rem; }
 #day-table tbody tr { cursor: pointer; }
 #day-table tbody tr:hover, #day-table tbody tr:focus { background: var(--track); outline: none; }
 #day-table .todo-row td { opacity: .55; font-style: italic; }
-#day-table .holiday-row td:nth-child(3) { font-weight: 600; }
+#day-table .holiday-row td:nth-child(4) { font-weight: 600; }
 #day-table th + th, #day-table td + td { border-left: 1px solid var(--line); }
 .owed { font-weight: 600; font-size: .9rem; }
 .owe { border: 0; padding: 0; margin: .5rem 0 0; display: grid; gap: .4rem; }

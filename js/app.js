@@ -128,11 +128,9 @@ function comboBox(ids) {
   return el('div', 'present-group combo', label, select);
 }
 
-// Who goes to Zyed Sports City: anyone in except the driver, or left open.
+// Who goes to Zyed Sports City: anyone in, the driver too, or left open.
 function zscBox() {
-  const present = groupOf(records, draft.present);
-  const driver = present.length < 2 ? null : plan(present).driver;
-  const ids = present.filter(id => id !== driver);
+  const ids = groupOf(records, draft.present);
   if (!ids.includes(draft.zsc)) draft.zsc = true;
   const box = el('div', 'present-group', el('p', 'label', `${ZSC}: who? (optional)`),
     el('div', 'checks', ...ids.map(id => choice('radio', 'zsc-who', id, draft.zsc === id, nameOf(id))),

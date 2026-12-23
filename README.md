@@ -5,6 +5,7 @@ An installable app for phone and desktop that tracks whose turn it is to drive. 
 ## How the rotation works
 
 - Members are **fixed** or **temporary** (Settings > Members). Each weekday, tick who is in the office.
+- Or pick a **combo** such as Trio01-RKJ to tick its members in one go. The numbered combos are listed in `COMBOS` in `js/core.js`.
 - The **fixed members who are in** decide the rotation. Each set of them has its own: a turn in A + B + C does not count in A + B.
 - **Temporary members** never restart or move a rotation. Choose one as driver on any day; the fixed member who was next stays next.
 - With fewer than two fixed members in, that exact group keeps a rotation of its own.

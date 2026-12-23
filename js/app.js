@@ -1,4 +1,4 @@
-import { MAX_POOL, badge, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, rotationOf, serialize, suggest, tempStats, toCsv, turnOf, unfilled } from './core.js';
+import { MAX_POOL, badge, comboName, combos, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, rotationOf, serialize, suggest, tempStats, toCsv, turnOf, unfilled } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -102,6 +102,31 @@ function choice(type, name, value, checked, label, extra = '') {
   return el('label', 'choice', input, text);
 }
 
+// Choosing a combo ticks its members; ticking members shows their combo.
+function comboBox(ids) {
+  const present = [...draft.present];
+  const current = present.length ? groupKey(present) : '';
+  const list = combos(records, ids);
+  if (current && !list.some(c => groupKey(c.ids) === current)) list.push({ name: comboName(records, present), ids: present });
+  const select = el('select');
+  select.id = 'combo';
+  select.name = 'combo';
+  const none = new Option('Choose a combo', '', !current, !current);
+  none.disabled = true;
+  select.append(none);
+  for (const [size, title] of [[2, 'Duo'], [3, 'Trio'], [4, 'Quad'], [1, 'Solo']]) {
+    const options = list.filter(c => c.ids.length === size)
+      .map(c => new Option(c.name, groupKey(c.ids), false, groupKey(c.ids) === current));
+    if (!options.length) continue;
+    const group = el('optgroup', '', ...options);
+    group.label = title;
+    select.append(group);
+  }
+  const label = el('label', 'label', 'Combo');
+  label.htmlFor = 'combo';
+  return el('div', 'present-group combo', label, select);
+}
+
 function renderDay() {
   if (!draft || draft.date !== date) draft = freshDraft();
   const saved = dayRecord(date);
@@ -136,7 +161,7 @@ function renderDay() {
   };
   const fixed = shown.filter(m => !m.temp);
   const temps = shown.filter(m => m.temp).sort((a, b) => a.name.localeCompare(b.name));
-  $('#present').replaceChildren(...(fixed.length ? [section('Fixed', fixed.map(memberBox))] : []),
+  $('#present').replaceChildren(...(fixed.length ? [section('Fixed', fixed.map(memberBox))] : []), comboBox(shown.map(m => m.id)),
     ...(temps.length ? [section('Temp', temps.map(memberBox))] : []), section('Others', [holiday, todo]));
   $('#pool-limit').textContent = draft.holiday ? '' : full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
     : shown.length > MAX_POOL ? `Tick up to ${MAX_POOL} people.` : '';
@@ -197,6 +222,13 @@ $('#day-form').addEventListener('change', ev => {
     draft.owe = null;
     draft.unfilled = false;
   }
+  if (input.name === 'combo') {
+    draft.present = new Set(input.value.split('+'));
+    draft.driver = null;
+    draft.owe = null;
+    draft.unfilled = false;
+    draft.holiday = false;
+  }
   if (input.name === 'unfilled') {
     draft.unfilled = input.checked;
     draft.holiday = false;
@@ -213,6 +245,7 @@ $('#day-form').addEventListener('change', ev => {
     draft.present = input.checked ? new Set() : usualPresent();
   }
   renderDay();
+  if (input.name === 'combo') $('#combo').focus(); // redrawing replaced it
 });
 $('#day-form').elements.note.oninput = ev => { draft.note = ev.target.value; };
 $('#day-form').onsubmit = ev => {

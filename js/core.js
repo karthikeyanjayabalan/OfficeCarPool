@@ -76,6 +76,44 @@ export function groupOf(records, present) {
 }
 export const groupKey = ids => [...ids].sort().join('+');
 
+/* ---------- combos ---------- */
+// Short names for who is in, as used in the car pool sheet: size, number and one letter per person.
+export const COMBOS = ['Solo01-R', 'Solo02-K', 'Solo03-J', 'Solo04-B',
+  'Duo01-RK', 'Duo02-RJ', 'Duo03-RB', 'Duo04-KJ', 'Duo05-KB', 'Duo06-JB',
+  'Trio01-RKJ', 'Trio02-RKB', 'Trio03-RJB', 'Trio04-KJB', 'Trio05-JMK',
+  'Quad01-RKJB', 'Quad02-RKJM', 'Quad03-RKJV', 'Quad04-RKMV', 'Quad05-RJMV'];
+const SIZES = ['', 'Solo', 'Duo', 'Trio', 'Quad'];
+
+// One letter per member, in joining order: the first letter of a name not taken yet,
+// trying each word's initial before the other letters (a second J, "Jiju Mathew", becomes M).
+export function memberLetters(records) {
+  const out = new Map();
+  const taken = new Set();
+  for (const m of members(records)) {
+    const words = m.name.trim().toUpperCase().split(/\s+/);
+    const letter = [...words.map(w => [...w][0]), ...words.join('')].find(c => !taken.has(c)) ?? '?';
+    taken.add(letter);
+    out.set(m.id, letter);
+  }
+  return out;
+}
+
+// The combos that can be picked from these members: [{name, ids}].
+export function combos(records, ids) {
+  const letters = memberLetters(records);
+  const byLetter = new Map(ids.map(id => [letters.get(id), id]));
+  return COMBOS.map(name => ({ name, ids: [...name.split('-')[1]].map(c => byLetter.get(c)) }))
+    .filter(c => c.ids.every(Boolean));
+}
+
+// The combo for exactly these people. One the sheet has no number for is named by its letters: Trio-RKV.
+export function comboName(records, present) {
+  if (!present.length) return null;
+  const known = combos(records, present).find(c => groupKey(c.ids) === groupKey(present));
+  const letters = memberLetters(records);
+  return known?.name ?? `${SIZES[present.length] ?? 'Group'}-${groupOf(records, present).map(id => letters.get(id) ?? '?').join('')}`;
+}
+
 // Whose turn a trip counts as: the person driven for, when the turn is to be paid back
 // (or is a payback), otherwise the driver.
 export const turnOf = d => d.for ?? d.driver;

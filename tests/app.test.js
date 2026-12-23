@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { badge, groupKey, groups, merge, owed, parseData, put, queue, serialize, suggest, tempStats, toCsv, validRecord } from '../js/core.js';
+import { badge, comboName, combos, groupKey, memberLetters, groups, merge, owed, parseData, put, queue, serialize, suggest, tempStats, toCsv, validRecord } from '../js/core.js';
 import { checkRepo, syncOnce } from '../js/sync.js';
 
 const member = (id, name, order, active = true) => ({ id, type: 'member', name, active, order });
@@ -260,4 +260,17 @@ test('a day can only count for someone present who is not the driver', () => {
   assert.equal(ok({ ...day('2026-12-09', ['a', 'b'], 'a'), for: 'a' }), false);
   assert.equal(ok({ ...day('2026-12-09', ['a'], null), for: 'a' }), false);
   assert.equal(ok({ ...day('2026-12-09', ['a', 'b'], 'a'), for: 'b' }), true);
+});
+
+test('combos match the sheet names, whichever order people are ticked in', () => {
+  const r = record({}, member('r', 'Roshin', 1), member('k', 'Karthik', 2), member('j', 'Jardin', 3),
+    member('v', 'Vinil', 4), member('m', 'Jiju Mathew', 5), member('b', 'Biju', 6));
+  assert.deepEqual([...memberLetters(r).values()], ['R', 'K', 'J', 'V', 'M', 'B']);
+  assert.equal(comboName(r, ['j', 'r', 'k']), 'Trio01-RKJ');
+  assert.equal(comboName(r, ['k', 'm', 'j']), 'Trio05-JMK');
+  assert.equal(comboName(r, ['v', 'k', 'r', 'j']), 'Quad03-RKJV');
+  assert.equal(comboName(r, ['v', 'k', 'r']), 'Trio-RKV'); // not in the sheet
+  assert.equal(comboName(r, []), null);
+  assert.equal(combos(r, ['r', 'k', 'j', 'v', 'm', 'b']).length, 20);
+  assert.deepEqual(combos(r, ['r', 'k']).map(c => c.name), ['Solo01-R', 'Solo02-K', 'Duo01-RK']);
 });

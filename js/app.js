@@ -102,6 +102,7 @@ function choice(type, name, value, checked, label, extra = '') {
   return el('label', 'choice', input, text);
 }
 
+const COMBO_SIZES = [[2, 'Duo'], [3, 'Trio'], [4, 'Quad'], [1, 'Solo']];
 // Choosing a combo ticks its members; ticking members shows their combo.
 function comboBox(ids) {
   const present = [...draft.present];
@@ -114,7 +115,7 @@ function comboBox(ids) {
   const none = new Option('Choose a combo', '', !current, !current);
   none.disabled = true;
   select.append(none);
-  for (const [size, title] of [[2, 'Duo'], [3, 'Trio'], [4, 'Quad'], [1, 'Solo']]) {
+  for (const [size, title] of COMBO_SIZES) {
     const options = list.filter(c => c.ids.length === size)
       .map(c => new Option(c.name, groupKey(c.ids), false, groupKey(c.ids) === current));
     if (!options.length) continue;
@@ -289,7 +290,31 @@ $('#next').onclick = () => goTo(shiftWeekday(date, 1));
 $('#today').onclick = () => goTo(nearestWeekday(localDate()));
 $('#setup-members').onclick = () => $('#open-settings').click();
 
+/* ---------- combo filters ---------- */
+// Fills a combo filter with the combos used on these days, and how often. Returns the choice to use:
+// the current one, or 'all' when no day here has it.
+function fillComboFilter(select, list, current) {
+  const count = new Map();
+  for (const d of list) if (d.present.length) count.set(groupKey(d.present), [...(count.get(groupKey(d.present)) ?? []), d]);
+  if (!count.has(current)) current = 'all';
+  select.replaceChildren(new Option('All combos', 'all', false, current === 'all'));
+  for (const [size, title] of COMBO_SIZES) {
+    const options = [...count].filter(([, ds]) => ds[0].present.length === size)
+      .map(([key, ds]) => [comboName(records, ds[0].present), key, ds.length])
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, key, n]) => new Option(`${name} (${n})`, key, false, key === current));
+    if (!options.length) continue;
+    const group = el('optgroup', '', ...options);
+    group.label = title;
+    select.append(group);
+  }
+  select.disabled = !count.size;
+  return current;
+}
+const hasCombo = (d, combo) => combo === 'all' || groupKey(d.present) === combo;
+
 /* ---------- groups ---------- */
+let groupCombo = 'all';
 let groupMonth = 'all';
 let groupFilter = 'all';
 
@@ -313,17 +338,22 @@ function renderGroups() {
   $('#group-filter').replaceChildren(new Option('All groups', 'all', false, groupFilter === 'all'),
     ...inMonthList.map(g => new Option(groupName(g.ids), groupKey(g.ids), false, groupKey(g.ids) === groupFilter)));
   $('#group-filter').disabled = !all.length;
-  const list = inMonthList.filter(g => groupFilter === 'all' || groupKey(g.ids) === groupFilter);
-  const filtered = groupMonth !== 'all' || groupFilter !== 'all';
+  const inGroup = inMonthList.filter(g => groupFilter === 'all' || groupKey(g.ids) === groupFilter);
+  groupCombo = fillComboFilter($('#group-combo'), inGroup.flatMap(g => tripsIn.get(groupKey(g.ids)) ?? []), groupCombo);
+  const comboTrips = g => (tripsIn.get(groupKey(g.ids)) ?? []).filter(d => hasCombo(d, groupCombo));
+  const list = groupCombo === 'all' ? inGroup : inGroup.filter(g => comboTrips(g).length);
+  const scope = [groupCombo === 'all' ? '' : comboName(records, groupCombo.split('+')), groupMonth === 'all' ? '' : monthName(groupMonth)].filter(Boolean).join(' in ');
+  const filtered = groupMonth !== 'all' || groupFilter !== 'all' || groupCombo !== 'all';
   $('#group-reset').hidden = !filtered;
-  $('#group-note').textContent = groupMonth === 'all' ? ''
-    : `Trips and turns are for ${monthName(groupMonth)}. Next in rotation is always as of today.`;
+  $('#group-note').textContent = !scope ? ''
+    : `Trips and turns are for ${scope}. Next in rotation is always as of today.`;
 
   $('#group-list').replaceChildren(...list.map(g => {
     const key = groupKey(g.ids);
     const q = queue(records, g.ids);
-    const trips = tripsIn.get(key) ?? [];
-    const summary = groupMonth !== 'all' ? `${plural(trips.length, 'trip')} in ${monthName(groupMonth)}`
+    const trips = comboTrips(g);
+    const summary = groupCombo !== 'all' ? `${plural(trips.length, 'trip')} as ${scope}`
+      : groupMonth !== 'all' ? `${plural(trips.length, 'trip')} in ${scope}`
       : g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet';
     const head = el('div', 'group-head', el('div', 'group-title', el('h3', '', groupName(g.ids)), el('span', 'muted', summary)));
     const order = el('ol', 'order', ...q.map((s, i) => {
@@ -360,14 +390,16 @@ function renderGroups() {
     el('p', 'muted', 'Paid back in any group they are both in, on the next turn of the person owed.'));
   if (!all.length) $('#group-list').append(el('p', 'empty', 'Add at least two members in Settings to see groups.'));
   else if (!list.length) $('#group-list').append(el('p', 'empty', 'No group travelled in this month.'));
-  else if (filtered) $('#group-list').append(el('p', 'muted hint', 'To move groups, choose All months and All groups.'));
+  else if (filtered) $('#group-list').append(el('p', 'muted hint', 'To move groups, choose All months, All groups and All combos.'));
 }
 $('#group-month').onchange = ev => { groupMonth = ev.target.value; renderGroups(); };
 $('#group-filter').onchange = ev => { groupFilter = ev.target.value; renderGroups(); };
-$('#group-reset').onclick = () => { groupMonth = 'all'; groupFilter = 'all'; renderGroups(); $('#group-month').focus(); };
+$('#group-combo').onchange = ev => { groupCombo = ev.target.value; renderGroups(); };
+$('#group-reset').onclick = () => { groupMonth = 'all'; groupFilter = 'all'; groupCombo = 'all'; renderGroups(); $('#group-month').focus(); };
 
 /* ---------- history ---------- */
 let historyFilter = 'all';
+let historyCombo = 'all';
 let historyMonth = 'all';
 const SORT_KEY = 'carpool:history-sort';
 const SORTS = { newest: 'Newest first', oldest: 'Oldest first', driver: 'By driver' };
@@ -408,7 +440,8 @@ function filterOptions(all) {
   if (missed) opts.push(['unfilled', `Yet to fill (${missed})`]);
   return opts;
 }
-const shownDays = () => inMonth().filter(d => historyFilter === 'all' || dayKind(d) === historyFilter);
+const ofKind = () => inMonth().filter(d => historyFilter === 'all' || dayKind(d) === historyFilter);
+const shownDays = () => ofKind().filter(d => hasCombo(d, historyCombo));
 
 function renderHistory() {
   const everything = days(records);
@@ -423,8 +456,9 @@ function renderHistory() {
   if (!opts.some(([key]) => key === historyFilter)) historyFilter = 'all'; // that kind of day no longer exists
   $('#history-filter').replaceChildren(...opts.map(([key, text]) => new Option(text, key, false, key === historyFilter)));
   $('#history-filter').disabled = !everything.length;
+  historyCombo = fillComboFilter($('#history-combo'), ofKind(), historyCombo);
   const list = sorted(shownDays());
-  $('#history-reset').hidden = historyMonth === 'all' && historyFilter === 'all' && historySort === 'newest';
+  $('#history-reset').hidden = historyMonth === 'all' && historyFilter === 'all' && historyCombo === 'all' && historySort === 'newest';
   $('#history-sort').replaceChildren(...Object.entries(SORTS).map(([k, t]) => new Option(t, k, false, k === historySort)));
   const trips = list.filter(d => d.driver).length;
   $('#history-count').textContent = historyFilter === 'holiday' ? plural(list.length, 'holiday')
@@ -434,7 +468,7 @@ function renderHistory() {
   $('#history-list').replaceChildren(...list.map(d => {
     const label = el('span', '', shortDate(d.date));
     const what = d.unfilled ? 'Not entered yet' : d.holiday ? 'Office closed' : d.driver ? `${groupName(d.present)}` : d.present.length ? `Only ${groupName(d.present)}` : 'Nobody in';
-    label.append(el('small', '', [what, d.note].filter(Boolean).join(' · ')));
+    label.append(el('small', '', [comboName(records, d.present), what, d.note].filter(Boolean).join(' · ')));
     const right = el('span', 'right', d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.driver ? nameOf(d.driver) + (d.for ? ` for ${nameOf(d.for)}` : '') : d.present.length === 1 ? `No car pool · ${nameOf(d.present[0])}` : 'No car pool');
     if (d.unfilled) right.classList.add('todo-label');
     const tag = badge(records, d);
@@ -447,9 +481,10 @@ function renderHistory() {
   if (!list.length) $('#history-list').append(el('p', 'empty', everything.length ? 'No days match this filter.' : 'Nothing recorded yet. Days you save appear here.'));
 }
 $('#history-filter').onchange = ev => { historyFilter = ev.target.value; renderHistory(); };
+$('#history-combo').onchange = ev => { historyCombo = ev.target.value; renderHistory(); };
 $('#history-sort').onchange = ev => { historySort = ev.target.value; localStorage.setItem(SORT_KEY, historySort); renderHistory(); };
 $('#history-reset').onclick = () => {
-  historyMonth = 'all'; historyFilter = 'all'; historySort = 'newest';
+  historyMonth = 'all'; historyFilter = 'all'; historyCombo = 'all'; historySort = 'newest';
   localStorage.removeItem(SORT_KEY);
   renderHistory();
   $('#history-month').focus();
@@ -460,7 +495,7 @@ $('#export').onclick = () => {
   a.href = URL.createObjectURL(new Blob(['﻿', toCsv(records, shownDays())], { type: 'text/csv' }));
   const part = historyFilter === 'all' ? '' : historyFilter === 'holiday' ? '-holidays' : historyFilter === 'none' ? '-no-car-pool' : historyFilter === 'unfilled' ? '-yet-to-fill'
     : `-${groupOf(records, historyFilter.split('+')).map(nameOf).join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '')}`;
-  a.download = `carpool${historyMonth === 'all' ? '' : `-${historyMonth}`}${part}-${localDate()}.csv`;
+  a.download = `carpool${historyMonth === 'all' ? '' : `-${historyMonth}`}${part}${historyCombo === 'all' ? '' : `-${comboName(records, historyCombo.split('+')).toLowerCase()}`}-${localDate()}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
@@ -468,6 +503,7 @@ $('#export').onclick = () => {
 /* ---------- table view ---------- */
 // One row per weekday of the chosen month, oldest first, like a spreadsheet. Weekdays not entered show as Yet to fill.
 const TABLE_KEY = 'carpool:table-month';
+let tableCombo = 'all';
 let tableMonth = localStorage.getItem(TABLE_KEY) || '';
 function renderTable() {
   const entered = days(records);
@@ -476,9 +512,11 @@ function renderTable() {
   if (!opts.some(([ym]) => ym === tableMonth)) tableMonth = months(entered)[0]?.[0] ?? opts[0]?.[0] ?? '';
   const filled = ym => entered.filter(d => d.date.startsWith(ym)).length;
   $('#table-month').replaceChildren(...opts.map(([ym, n]) => new Option(`${monthName(ym)} (${filled(ym)} of ${n})`, ym, false, ym === tableMonth)));
-  const list = all.filter(d => d.date.startsWith(tableMonth)).sort((a, b) => a.date.localeCompare(b.date));
+  const inTable = all.filter(d => d.date.startsWith(tableMonth)).sort((a, b) => a.date.localeCompare(b.date));
+  tableCombo = fillComboFilter($('#table-combo'), inTable, tableCombo);
+  const list = inTable.filter(d => hasCombo(d, tableCombo));
   const todo = list.filter(d => d.unfilled).length;
-  $('#table-count').textContent = list.length ? `${plural(list.length - todo, 'day')} entered · ${todo} yet to fill` : 'Nothing recorded yet.';
+  $('#table-count').textContent = tableCombo !== 'all' ? `${plural(list.length, 'day')} as ${comboName(records, tableCombo.split('+'))}` : list.length ? `${plural(list.length - todo, 'day')} entered · ${todo} yet to fill` : 'Nothing recorded yet.';
   const dateOnly = iso => asDate(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
   $('#day-table tbody').replaceChildren(...list.map(d => {
     const who = d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : d.present.length ? groupName(d.present) : 'Nobody in';
@@ -487,7 +525,8 @@ function renderTable() {
     if (d.unfilled) tr.className = 'todo-row';
     if (d.holiday) tr.className = 'holiday-row';
     const day = asDate(d.date).toLocaleDateString(undefined, { weekday: 'short' });
-    for (const text of [dateOnly(d.date), day, who, driver, d.note]) tr.append(el('td', '', text));
+    for (const text of [dateOnly(d.date), day, who, driver, comboName(records, d.present) ?? '', d.note]) tr.append(el('td', '', text));
+    tr.cells[4].className = 'combo-cell';
     const tag = badge(records, d);
     if (tag) tr.cells[3].append(' ', el('small', `badge ${tag.toLowerCase()}`, tag));
     tr.tabIndex = 0;
@@ -496,6 +535,7 @@ function renderTable() {
     return tr;
   }));
 }
+$('#table-combo').onchange = ev => { tableCombo = ev.target.value; renderTable(); };
 $('#table-month').onchange = ev => { tableMonth = ev.target.value; localStorage.setItem(TABLE_KEY, tableMonth); renderTable(); };
 
 /* ---------- layout ---------- */

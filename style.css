@@ -90,7 +90,9 @@ legend { font-weight: 600; padding: 0; margin-bottom: .5rem; }
 .list-head { margin-bottom: .5rem; }
 .filter { display: flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--muted); flex: 1 1 140px; min-width: 0; }
 .filter select { flex: 1; min-width: 0; color: var(--ink); font-size: 16px; }
+@media (max-width: 480px) { .filter { flex-basis: 42%; } }
 .count { margin-bottom: .25rem; }
+.combo-cell { white-space: nowrap; }
 .entry { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 1rem; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: .7rem .25rem; }
 .entry:hover { background: var(--surface); }
 .entry > span:first-child { min-width: 0; overflow-wrap: anywhere; }

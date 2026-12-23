@@ -243,8 +243,8 @@ export const dayKind = d => (d.unfilled ? 'unfilled' : d.holiday ? 'holiday' : d
 // list: the days to include, newest first (all days by default).
 export function toCsv(records, list = days(records)) {
   const name = Object.fromEntries(members(records).map(m => [m.id, m.name]));
-  const rows = [...list].reverse().map(d => [d.date, d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? (name[d.driver] ?? '?') + (d.for ? ` (for ${name[d.for] ?? '?'})` : '') : '', d.note]);
-  return csv([['Date', 'Present', 'Driver', 'Note'], ...rows]);
+  const rows = [...list].reverse().map(d => [d.date, d.unfilled ? 'Yet to fill' : d.holiday ? 'Holiday' : groupOf(records, d.present).map(id => name[id] ?? '?').join(' + '), d.driver ? (name[d.driver] ?? '?') + (d.for ? ` (for ${name[d.for] ?? '?'})` : '') : '', comboName(records, d.present) ?? '', d.note]);
+  return csv([['Date', 'Present', 'Driver', 'Combo', 'Note'], ...rows]);
 }
 
 // Months that have recorded days, newest first: [['2026-12', count], ...]

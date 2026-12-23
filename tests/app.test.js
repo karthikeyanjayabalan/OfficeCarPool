@@ -90,7 +90,7 @@ test('days before the fixed rotation started keep a rotation per exact group', (
 
 test('CSV lists days oldest first with names', () => {
   const r = record(team(), day('2026-12-08', ['b', 'a'], 'b', '=late'), day('2026-12-07', ['c'], null));
-  assert.equal(toCsv(r), "Date,Present,Driver,Note\r\n2026-12-07,C,,\r\n2026-12-08,A + B,B,'=late");
+  assert.equal(toCsv(r), "Date,Present,Driver,Combo,Note\r\n2026-12-07,C,,Solo-C,\r\n2026-12-08,A + B,B,Duo-AB,'=late");
 });
 
 /* ---------- sync, against a stand-in for GitHub's contents API ---------- */
@@ -177,7 +177,7 @@ test('days are filtered by group, holiday or no car pool, and export only those'
   const kinds = days(r).map(dayKind);
   assert.deepEqual(kinds, ['a+b', 'none', 'holiday', 'a+b+c', 'a+b']);
   const ab = days(r).filter(d => dayKind(d) === 'a+b');
-  assert.equal(toCsv(r, ab), 'Date,Present,Driver,Note\r\n2026-12-07,A + B,A,\r\n2026-12-11,A + B,B,');
+  assert.equal(toCsv(r, ab), 'Date,Present,Driver,Combo,Note\r\n2026-12-07,A + B,A,Duo-AB,\r\n2026-12-11,A + B,B,Duo-AB,');
 });
 
 test('months with recorded days are listed newest first with counts', async () => {
@@ -223,7 +223,7 @@ test('weekdays with nothing recorded are listed as yet to fill', async () => {
   const missed = unfilled(r, '2026-12-04', '2026-12-14');
   assert.deepEqual(missed.map(d => d.date), ['2026-12-14', '2026-12-11', '2026-12-10', '2026-12-07', '2026-12-04']);
   assert.equal(dayKind(missed[0]), 'unfilled');
-  assert.equal(toCsv(r, missed.slice(0, 1)), 'Date,Present,Driver,Note\r\n2026-12-14,Yet to fill,,');
+  assert.equal(toCsv(r, missed.slice(0, 1)), 'Date,Present,Driver,Combo,Note\r\n2026-12-14,Yet to fill,,,');
   assert.equal(unfilled(r, '2026-01-01', '2026-12-31').length + 2, 261); // 261 weekdays in 2026
 });
 

@@ -1,5 +1,5 @@
 // Pure data logic. Every synced item is a record: {id, type, updatedAt, deleted?, ...}.
-//   member: {name, active, order}          active is false once a temporary member has left
+//   member: {name, active, order, temp?}   active is false once a member has left; temp marks a temporary member
 //   day:    {date, present: [memberId], driver: memberId | null, note, holiday?, for?}   a holiday has nobody present
 //           for: on a turn swapped to be paid back, or a payback, the person whose turn it was
 //   layout: {id: 'layout:groups', order: [groupKey]}   the order the user placed the groups in
@@ -9,13 +9,18 @@ export const MAX_POOL = 4;
 
 export const GROUP_ORDER = 'layout:groups';
 
+// From this day the fixed members keep one rotation while temporary members come and go.
+// Earlier days keep the rule they were driven by: a separate rotation for every exact group.
+export const FIXED_FROM = '2026-09-01';
+
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const isName = s => typeof s === 'string' && s.trim() !== '' && s.length <= 60;
 
 export function validRecord(r) {
   if (!r || typeof r.id !== 'string' || !Number.isFinite(r.updatedAt)) return false;
   if (r.deleted) return true;
-  if (r.type === 'member') return isName(r.name) && typeof r.active === 'boolean' && Number.isFinite(r.order);
+  if (r.type === 'member') return isName(r.name) && typeof r.active === 'boolean' && Number.isFinite(r.order)
+    && (r.temp === undefined || typeof r.temp === 'boolean');
   if (r.type === 'day') {
     return isDate(r.date) && r.id === `day:${r.date}` && Array.isArray(r.present) && r.present.every(p => typeof p === 'string')
       && new Set(r.present).size === r.present.length && r.present.length <= MAX_POOL && (r.driver === null || r.present.includes(r.driver)) && typeof r.note === 'string'
@@ -75,17 +80,28 @@ export const groupKey = ids => [...ids].sort().join('+');
 // (or is a payback), otherwise the driver.
 export const turnOf = d => d.for ?? d.driver;
 
-// Who drives next in this group, then after them, for a day on `date`.
-// Each group keeps its own rotation: whoever had a turn longest ago in this group goes first, and
-// anyone who has not had one in it yet goes before them, in joining order. A plain swap counts
-// as a turn for the person who actually drove; one to be paid back counts for the person driven for.
+// The people whose rotation applies when `present` are in: the fixed members among them.
+// With fewer than two fixed members in, the exact group shares a rotation of its own.
+export function rotationOf(records, present) {
+  const fixed = present.filter(id => !records[id]?.temp);
+  return groupOf(records, fixed.length >= 2 ? fixed : present);
+}
+
+// Who drives next, then after them, for a day on `date`.
+// Each set of fixed members keeps its own rotation, whichever temporary members are in: whoever had
+// a turn longest ago in it goes first, and anyone who has not had one yet goes before them, in joining
+// order. A temporary member's drive moves nobody. A plain swap counts as a turn for the person who
+// actually drove; one to be paid back counts for the person driven for.
 export function queue(records, present, date = '9999-12-31') {
-  const group = groupOf(records, present);
+  const group = date >= FIXED_FROM ? rotationOf(records, present) : groupOf(records, present);
+  const shared = date >= FIXED_FROM && group.every(id => !records[id]?.temp);
   const key = groupKey(group);
   const stats = new Map(group.map((id, i) => [id, { id, rank: i, last: '', turns: 0 }]));
   for (const d of days(records)) {
-    if (d.date >= date || !d.driver || groupKey(d.present) !== key) continue;
+    if (d.date >= date || !d.driver || (shared && d.date < FIXED_FROM)) continue;
+    if (groupKey(shared ? rotationOf(records, d.present) : d.present) !== key) continue;
     const s = stats.get(turnOf(d));
+    if (!s) continue; // a temporary member drove
     s.turns++;
     if (d.date > s.last) s.last = d.date;
   }
@@ -96,6 +112,13 @@ export function queue(records, present, date = '9999-12-31') {
 // among people who have not is only joining order, so their first drive is never a swap.
 export function isSwap(q, driver) {
   return !!driver && q[0]?.id !== driver && (q.find(s => s.id === driver)?.turns ?? 0) > 0;
+}
+
+// How often a temporary member was in the car pool and drove before `date`, to help choose who drives.
+export function tempStats(records, id, date = '9999-12-31') {
+  const trips = days(records).filter(d => d.date < date && d.driver && d.present.includes(id));
+  const drove = trips.filter(d => d.driver === id);
+  return { trips: trips.length, drove: drove.length, last: drove[0]?.date ?? '' };
 }
 
 // Turns people owe each other before `date`, across all groups: [{from, to, n}], `from` owes `to` n turns.
@@ -134,9 +157,9 @@ export function badge(records, d) {
   return isSwap(queue(records, d.present, d.date), d.driver) ? 'Swap' : '';
 }
 
-// Groups worth showing: every combination of two to MAX_POOL current members, plus any group used before.
+// Rotations worth showing: every combination of two to MAX_POOL current fixed members, plus any used before.
 export function groups(records) {
-  const active = members(records).filter(m => m.active).map(m => m.id);
+  const active = members(records).filter(m => m.active && !m.temp).map(m => m.id);
   const out = new Map();
   if (active.length <= 5) {
     for (let mask = 1; mask < 1 << active.length; mask++) {
@@ -144,9 +167,10 @@ export function groups(records) {
       if (ids.length >= 2 && ids.length <= MAX_POOL) out.set(groupKey(ids), ids);
     }
   }
-  for (const d of days(records)) if (d.present.length >= 2) out.set(groupKey(d.present), d.present);
+  const used = days(records).filter(d => d.present.length >= 2).map(d => ({ d, ids: rotationOf(records, d.present) }));
+  for (const { ids } of used) out.set(groupKey(ids), ids);
   return [...out.values()].map(ids => {
-    const trips = days(records).filter(d => d.driver && groupKey(d.present) === groupKey(ids));
+    const trips = used.filter(u => u.d.driver && groupKey(u.ids) === groupKey(ids)).map(u => u.d);
     return { ids: groupOf(records, ids), trips: trips.length, last: trips[0]?.date ?? '' };
   }).sort((a, b) => placed(records, a.ids) - placed(records, b.ids) || b.ids.length - a.ids.length || b.trips - a.trips);
 }

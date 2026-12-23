@@ -1,4 +1,4 @@
-import { MAX_POOL, badge, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, serialize, suggest, toCsv, turnOf, unfilled } from './core.js';
+import { MAX_POOL, badge, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, rotationOf, serialize, suggest, tempStats, toCsv, turnOf, unfilled } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -81,12 +81,14 @@ function usualPresent() {
 // Someone who owes the person next in turn is suggested to drive for them (a payback). When anyone
 // else drives out of turn, the person whose turn it was owes them a turn, unless the user chooses
 // to count it as the driver's own turn. Someone's first drive in a group is not a swap by default.
+// A temporary member can be chosen on any day: they take a turn in between and the order stays.
 function plan(present) {
   const { q, next, payer, debts } = suggest(records, present, date);
   const driver = draft.driver ?? payer ?? next;
   const payback = driver !== next && repays(records, date, driver, next);
-  const owe = driver !== next && !payback && (draft.owe ?? isSwap(q, driver));
-  return { q, next, payer, debts, driver, payback, owe, for: payback || owe ? next : null };
+  const between = !payback && !q.some(s => s.id === driver);
+  const owe = driver !== next && !payback && !between && (draft.owe ?? isSwap(q, driver));
+  return { q, next, payer, debts, driver, payback, between, owe, for: payback || owe ? next : null };
 }
 
 function choice(type, name, value, checked, label, extra = '') {
@@ -144,8 +146,9 @@ function renderDay() {
     const p = plan(present);
     const { q, next, driver } = p;
     const then = q.slice(1).map(s => nameOf(s.id)).join(', then ');
+    const temps = groupOf(records, present).filter(id => !q.some(s => s.id === id));
     result.replaceChildren(
-      el('p', 'label', `Group ${groupName(present)}`),
+      el('p', 'label', temps.length ? `${groupName(q.map(s => s.id))} rotation, with ${temps.map(nameOf).join(' and ')} joining` : `Group ${groupName(present)}`),
       el('p', 'next', 'Next in rotation: ', el('strong', '', nameOf(next))),
       el('p', 'muted', `After that: ${then}`),
     );
@@ -154,6 +157,7 @@ function renderDay() {
       result.append(el('p', 'owed', `${nameOf(o.from)} owes ${nameOf(o.to)} ${plural(o.n, 'turn')}`));
     }
     if (p.payback) result.append(el('p', 'swap', `Payback: ${nameOf(driver)} drives for ${nameOf(next)}, to repay a turn.`));
+    else if (p.between) result.append(el('p', 'swap', `${nameOf(driver)} drives today. ${nameOf(next)} stays next.`));
     else if (driver !== next) {
       result.append(el('p', 'swap', `Swap: ${nameOf(driver)} drives instead of ${nameOf(next)}.`));
       const ask = el('fieldset', 'owe');
@@ -163,7 +167,12 @@ function renderDay() {
       result.append(ask);
     }
     $('#drivers').replaceChildren(...q.map(s => choice('radio', 'driver', s.id, s.id === driver, nameOf(s.id),
-      s.id === next ? 'Next in rotation' : s.id === p.payer ? `Owes ${nameOf(next)} a turn` : '')));
+      s.id === next ? 'Next in rotation' : s.id === p.payer ? `Owes ${nameOf(next)} a turn` : '')),
+    ...temps.map(id => {
+      const t = tempStats(records, id, date);
+      return choice('radio', 'driver', id, id === driver, nameOf(id),
+        id === p.payer ? `Owes ${nameOf(next)} a turn` : `Temporary · drove ${t.drove} of ${plural(t.trips, 'day')}${t.last ? `, last ${shortDate(t.last)}` : ''}`);
+    }));
   }
   const form = $('#day-form');
   if (document.activeElement !== form.elements.note) form.elements.note.value = draft.note;
@@ -249,11 +258,11 @@ function renderGroups() {
   $('#group-month').replaceChildren(new Option('All months', 'all', false, groupMonth === 'all'),
     ...monthOpts.map(([ym]) => new Option(monthName(ym), ym, false, ym === groupMonth)));
   $('#group-month').disabled = !everything.length;
-  // Trips in the chosen month, by group key.
+  // Trips in the chosen month, by the rotation they belong to.
   const tripsIn = new Map();
   for (const d of everything) {
     if (!d.driver || (groupMonth !== 'all' && !d.date.startsWith(groupMonth))) continue;
-    const k = groupKey(d.present);
+    const k = groupKey(rotationOf(records, d.present));
     tripsIn.set(k, [...(tripsIn.get(k) ?? []), d]);
   }
   const all = groups(records);
@@ -271,14 +280,13 @@ function renderGroups() {
   $('#group-list').replaceChildren(...list.map(g => {
     const key = groupKey(g.ids);
     const q = queue(records, g.ids);
-    const trips = groupMonth === 'all' ? null : tripsIn.get(key) ?? [];
-    const summary = trips ? `${plural(trips.length, 'trip')} in ${monthName(groupMonth)}`
+    const trips = tripsIn.get(key) ?? [];
+    const summary = groupMonth !== 'all' ? `${plural(trips.length, 'trip')} in ${monthName(groupMonth)}`
       : g.trips ? `${plural(g.trips, 'trip')} · last ${shortDate(g.last)}` : 'No trips yet';
     const head = el('div', 'group-head', el('div', 'group-title', el('h3', '', groupName(g.ids)), el('span', 'muted', summary)));
     const order = el('ol', 'order', ...q.map((s, i) => {
-      const mine = trips?.filter(d => turnOf(d) === s.id);
-      const detail = mine ? `${plural(mine.length, 'turn')}${mine.length ? ` · last ${shortDate(mine[0].date)}` : ''}`
-        : `${plural(s.turns, 'turn')}${s.last ? ` · last ${shortDate(s.last)}` : ''}`;
+      const mine = trips.filter(d => turnOf(d) === s.id);
+      const detail = `${plural(mine.length, 'turn')}${mine.length ? ` · last ${shortDate(mine[0].date)}` : ''}`;
       return el('li', i ? '' : 'first', el('span', '', nameOf(s.id), i ? '' : el('small', 'badge', 'Next')), el('span', 'muted', detail));
     }));
     if (!filtered) {
@@ -295,6 +303,12 @@ function renderGroups() {
         move('Move down', '↓', i + 1, i === list.length - 1)));
     }
     const card = el('div', 'card group', head, order);
+    // Temporary members who joined these trips, and how often they drove.
+    const joined = groupOf(records, new Set(trips.flatMap(d => d.present))).filter(id => !g.ids.includes(id));
+    if (joined.length) {
+      card.append(el('p', 'muted joined', `Temporary: ${joined.map(id =>
+        `${nameOf(id)} drove ${trips.filter(d => turnOf(d) === id).length} of ${plural(trips.filter(d => d.present.includes(id)).length, 'day')}`).join(' · ')}`));
+    }
     card.dataset.key = key;
     return card;
   }));
@@ -475,13 +489,14 @@ function renderMembers() {
       b.onclick = action;
       return b;
     };
-    const row = el('div', 'member', el('span', 'member-name', m.name, el('small', '', m.active ? 'Current' : 'Left')));
+    const row = el('div', 'member', el('span', 'member-name', m.name, el('small', '', `${m.temp ? 'Temporary' : 'Fixed'}${m.active ? '' : ' · Left'}`)));
     row.append(button('Rename', () => {
       const name = cleanName(prompt(`New name for ${m.name}`, m.name) ?? '');
       if (!name || name === m.name) return;
       if (takenName(name, m.id)) { alert(`${name} is already a member.`); return; }
       commit({ ...m, name });
     }));
+    row.append(button(m.temp ? 'Make fixed' : 'Make temporary', () => commit({ ...m, temp: !m.temp })));
     row.append(button(m.active ? 'Mark as left' : 'Mark as back', () => commit({ ...m, active: !m.active })));
     if (!used.has(m.id)) {
       row.append(button('Delete', () => {
@@ -501,9 +516,11 @@ $('#member-form').onsubmit = ev => {
   if (takenName(name)) { error.textContent = `${name} is already a member.`; input.focus(); return; }
   error.textContent = '';
   input.value = '';
+  const temp = $('#new-temp').checked;
+  $('#new-temp').checked = false;
   const order = Math.max(0, ...members(records).map(m => m.order)) + 1;
   draft = null; // today's default group now includes them
-  commit({ id: `member:${crypto.randomUUID()}`, type: 'member', name, active: true, order });
+  commit({ id: `member:${crypto.randomUUID()}`, type: 'member', name, active: true, order, ...(temp ? { temp } : {}) });
   input.focus();
 };
 

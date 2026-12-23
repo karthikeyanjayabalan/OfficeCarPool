@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { badge, groups, merge, owed, parseData, put, queue, serialize, suggest, toCsv, validRecord } from '../js/core.js';
+import { badge, groupKey, groups, merge, owed, parseData, put, queue, serialize, suggest, tempStats, toCsv, validRecord } from '../js/core.js';
 import { checkRepo, syncOnce } from '../js/sync.js';
 
 const member = (id, name, order, active = true) => ({ id, type: 'member', name, active, order });
@@ -52,6 +52,40 @@ test('a temporary member brings new groups, which stay in history after they lea
   const keys = groups(r).map(g => g.ids.join(''));
   assert.equal(keys.length, 5); // ABC, AB, AC, BC, plus ABD from history
   assert.ok(keys.includes('abd'));
+});
+
+test('temporary members join and drive without moving the fixed rotation', () => {
+  let r = put(put(team(), { ...member('v', 'V', 4), temp: true }), { ...member('w', 'W', 5), temp: true });
+  r = record(r, day('2026-12-07', ['a', 'b', 'c'], 'a'), day('2026-12-08', ['a', 'b', 'c', 'v'], 'b'));
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-09'), ['c', 'a', 'b']);
+  // V drives: no swap, and C stays next with or without V.
+  r = record(r, day('2026-12-09', ['a', 'b', 'c', 'v'], 'v'));
+  assert.equal(badge(r, r['day:2026-12-09']), '');
+  assert.equal(next(r, ['a', 'b', 'c', 'v'], '2026-12-10')[0], 'c');
+  assert.equal(next(r, ['a', 'b', 'c'], '2026-12-10')[0], 'c');
+  // C off: the pair's own rotation carries on across different temporary members.
+  r = record(r, day('2026-12-10', ['a', 'b'], 'a'), day('2026-12-11', ['a', 'b', 'v', 'w'], 'b'));
+  assert.deepEqual(next(r, ['a', 'b', 'w'], '2026-12-14'), ['a', 'b']);
+  assert.equal(next(r, ['a', 'b', 'c'], '2026-12-14')[0], 'c');
+  // One rotation is listed per set of fixed members.
+  assert.deepEqual(groups(r).map(g => [groupKey(g.ids), g.trips]), [['a+b+c', 3], ['a+b', 2], ['a+c', 0], ['b+c', 0]]);
+  assert.deepEqual(tempStats(r, 'v', '2026-12-14'), { trips: 3, drove: 1, last: '2026-12-09' });
+  assert.deepEqual(parseData(serialize(r)), r);
+});
+
+test('one fixed member with a temporary one share a rotation of their own', () => {
+  const r = record(put(team(), { ...member('v', 'V', 4), temp: true }), day('2026-08-03', ['a', 'v'], 'a'), day('2026-12-07', ['a', 'v'], 'v'));
+  assert.deepEqual(next(r, ['a', 'v'], '2026-12-08'), ['a', 'v']);
+});
+
+test('days before the fixed rotation started keep a rotation per exact group', () => {
+  let r = put(team(), { ...member('v', 'V', 4), temp: true });
+  r = record(r, day('2026-08-03', ['a', 'b', 'v'], 'a'), day('2026-08-04', ['a', 'b'], 'b'));
+  assert.deepEqual(next(r, ['a', 'b', 'v'], '2026-08-05'), ['b', 'v', 'a']);
+  assert.deepEqual(next(r, ['a', 'b'], '2026-08-31'), ['a', 'b']);
+  // From 1 September the fixed rotation starts fresh.
+  r = record(r, day('2026-08-05', ['a', 'b'], 'a'));
+  assert.deepEqual(next(r, ['a', 'b'], '2026-09-01'), ['a', 'b']);
 });
 
 test('CSV lists days oldest first with names', () => {

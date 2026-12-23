@@ -4,9 +4,12 @@ An installable app for phone and desktop that tracks whose turn it is to drive. 
 
 ## How the rotation works
 
-- Each weekday, tick who is in the office. That set of people is the **group** (for example A + B when C is off).
-- Every group has its **own rotation**. A turn in A + B + C does not count in A + B.
-- Next in rotation is whoever drove longest ago in that group; anyone who has not driven in it yet goes first, in the order they joined.
+- Members are **fixed** or **temporary** (Settings > Members). Each weekday, tick who is in the office.
+- The **fixed members who are in** decide the rotation. Each set of them has its own: a turn in A + B + C does not count in A + B.
+- **Temporary members** never restart or move a rotation. Choose one as driver on any day; the fixed member who was next stays next.
+- With fewer than two fixed members in, that exact group keeps a rotation of its own.
+- These rules apply from 1 September 2026 (`FIXED_FROM` in `js/core.js`). Earlier days are judged by separate rotations for every exact group.
+- Next in rotation is whoever drove longest ago in it; anyone who has not driven in it yet goes first, in the order they joined.
 - A **swap** (someone else drives) counts as a turn for whoever actually drove.
 - Days with one person or nobody are recorded without a driver and move no rotation.
 - Temporary members can be marked as left. Their past groups stay in the history.

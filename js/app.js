@@ -1,4 +1,4 @@
-import { MAX_POOL, badge, comboName, combos, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, rotationOf, serialize, suggest, tempStats, toCsv, turnOf, unfilled, noteText, ZSC } from './core.js';
+import { MAX_POOL, badge, comboName, combos, dayKind, days, groupKey, groupOf, groups, members, isSwap, merge, months, moveGroup, owed, parseData, placed, put, queue, repays, rotationOf, serialize, suggest, tempStats, toCsv, turnOf, unfilled, noteText, zscQueue, ZSC } from './core.js';
 import { checkRepo, syncOnce } from './sync.js';
 
 const DATA_KEY = 'carpool:data';
@@ -67,9 +67,10 @@ function commit(...changes) {
 function freshDraft() {
   const saved = dayRecord(date);
   // A day not entered yet starts as "Yet to fill", with nobody ticked.
+  // zsc: who drives to Zyed Sports City (null: not chosen yet, so whoever is next when a temporary member drives).
   // owe: on a swap, whether the person whose turn it was pays it back later (null: not chosen yet).
   return { date, present: new Set(saved?.present ?? []), driver: saved?.driver ?? null, note: saved?.note ?? '',
-    owe: saved?.driver ? !!saved.for : null, holiday: !!saved?.holiday, unfilled: !saved, zsc: saved?.zsc ?? false };
+    owe: saved?.driver ? !!saved.for : null, holiday: !!saved?.holiday, unfilled: !saved, zsc: saved ? saved.zsc ?? false : null };
 }
 // Everyone current, unless that is more than one car takes.
 function usualPresent() {
@@ -128,15 +129,25 @@ function comboBox(ids) {
   return el('div', 'present-group combo', label, select);
 }
 
-// Who goes to Zyed Sports City: anyone in, the driver too, or left open.
+// Who drives to Zyed Sports City: the choice made, or whoever is next for it when a temporary member drives.
+const tempDrives = () => draft.present.size > 1 && !!records[plan(groupOf(records, draft.present)).driver]?.temp;
+function zscPick() {
+  if (!draft.present.size) return false;
+  if (draft.zsc !== null) return draft.zsc;
+  return tempDrives() ? zscQueue(records, [...draft.present], date)[0]?.id ?? false : false;
+}
 function zscBox() {
-  const ids = groupOf(records, draft.present);
-  if (!ids.includes(draft.zsc)) draft.zsc = true;
-  const box = el('div', 'present-group', el('p', 'label', `${ZSC}: who? (optional)`),
-    el('div', 'checks', ...ids.map(id => choice('radio', 'zsc-who', id, draft.zsc === id, nameOf(id))),
-      choice('radio', 'zsc-who', '', draft.zsc === true, 'Not specified')));
+  const present = groupOf(records, draft.present);
+  const pick = zscPick();
+  const q = zscQueue(records, present, date);
+  const others = present.filter(id => !q.some(s => s.id === id));
+  const box = el('div', 'present-group', el('p', 'label', 'Who drives to ZSC?'),
+    el('div', 'checks', ...q.map((s, i) => choice('radio', 'zsc-who', s.id, pick === s.id, nameOf(s.id),
+      [i ? '' : 'Next for ZSC', s.last ? `last ${shortDate(s.last)}` : 'not yet in this combo'].filter(Boolean).join(' · '))),
+    ...others.map(id => choice('radio', 'zsc-who', id, pick === id, nameOf(id), 'Temporary')),
+    choice('radio', 'zsc-who', 'open', pick === true, 'Not specified'), choice('radio', 'zsc-who', 'nobody', pick === false, 'Nobody')));
   box.setAttribute('role', 'radiogroup');
-  box.setAttribute('aria-label', 'Who goes to Zyed Sports City');
+  box.setAttribute('aria-label', 'Who drives to Zyed Sports City');
   return box;
 }
 
@@ -167,8 +178,7 @@ function renderDay() {
   const todo = choice('checkbox', 'unfilled', 'yes', draft.unfilled, 'Yet to fill', 'Not entered yet');
   todo.classList.add('todo');
   // Goes with the members, unlike Holiday and Yet to fill: someone has to be in.
-  if (!draft.present.size) draft.zsc = false;
-  const zsc = choice('checkbox', 'zsc', 'yes', !!draft.zsc, ZSC, draft.present.size ? '' : 'Tick who is in first');
+  const zsc = choice('checkbox', 'zsc', 'yes', !!zscPick(), ZSC, draft.present.size ? '' : 'Tick who is in first');
   zsc.querySelector('input').disabled = !draft.present.size;
   const section = (title, boxes) => {
     const group = el('div', 'present-group', el('p', 'label', title), el('div', 'checks', ...boxes));
@@ -179,8 +189,8 @@ function renderDay() {
   const fixed = shown.filter(m => !m.temp);
   const temps = shown.filter(m => m.temp).sort((a, b) => a.name.localeCompare(b.name));
   $('#present').replaceChildren(...(fixed.length ? [section('Fixed', fixed.map(memberBox))] : []), comboBox(shown.map(m => m.id)),
-    ...(temps.length ? [section('Temp', temps.map(memberBox))] : []), section('Others', [holiday, todo, zsc]),
-    ...(draft.zsc ? [zscBox()] : []));
+    ...(temps.length ? [section('Temp', temps.map(memberBox))] : []), section('Others', [holiday, todo, zsc]));
+  $('#zsc-box').replaceChildren(...(draft.present.size > 1 && (tempDrives() || zscPick()) ? [zscBox()] : []));
   $('#pool-limit').textContent = draft.holiday ? '' : full ? `The car is full: up to ${MAX_POOL} people. Untick someone to choose another.`
     : shown.length > MAX_POOL ? `Tick up to ${MAX_POOL} people.` : '';
 
@@ -233,6 +243,7 @@ function renderDay() {
 
 $('#day-form').addEventListener('change', ev => {
   const input = ev.target;
+  if (['present', 'combo', 'driver', 'unfilled', 'holiday'].includes(input.name)) draft.zsc = null; // suggest again
   if (input.name === 'present') {
     if (input.checked && draft.present.size >= MAX_POOL) { input.checked = false; return; }
     input.checked ? draft.present.add(input.value) : draft.present.delete(input.value);
@@ -254,8 +265,8 @@ $('#day-form').addEventListener('change', ev => {
     draft.present = input.checked ? new Set() : usualPresent();
   }
   if (input.name === 'driver') { draft.driver = input.value; draft.owe = null; }
-  if (input.name === 'zsc') draft.zsc = input.checked;
-  if (input.name === 'zsc-who') draft.zsc = input.value || true;
+  if (input.name === 'zsc') draft.zsc = input.checked && (zscQueue(records, [...draft.present], date)[0]?.id ?? true);
+  if (input.name === 'zsc-who') draft.zsc = { open: true, nobody: false }[input.value] ?? input.value;
   if (input.name === 'owe') draft.owe = input.value === 'yes';
   if (input.name === 'holiday') {
     draft.holiday = input.checked;
@@ -285,7 +296,7 @@ $('#day-form').onsubmit = ev => {
   try {
     const day = { id: `day:${date}`, type: 'day', date, present, driver: p?.driver ?? null, note: draft.note.trim() };
     if (p?.for) day.for = p.for;
-    if (draft.zsc) day.zsc = draft.zsc;
+    if (zscPick()) day.zsc = zscPick();
     commit(draft.holiday ? { ...day, present: [], driver: null, holiday: true } : day);
   } catch {
     $('#day-form .error').textContent = 'Could not save: this browser is out of storage.';
@@ -395,6 +406,12 @@ function renderGroups() {
         move('Move down', '↓', i + 1, i === list.length - 1)));
     }
     const card = el('div', 'card group', head, order);
+    // Each combo with a temporary member has its own order for ZSC.
+    const zscCombos = new Map(trips.filter(d => d.zsc && d.present.some(id => records[id]?.temp)).map(d => [comboName(records, d.present), d.present]));
+    if (zscCombos.size) {
+      card.append(el('p', 'muted joined', `Next to ZSC: ${[...zscCombos].sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, ids]) => `${name} ${nameOf(zscQueue(records, ids)[0]?.id)}`).join(' · ')}`));
+    }
     // Temporary members who joined these trips, and how often they drove.
     const joined = groupOf(records, new Set(trips.flatMap(d => d.present))).filter(id => !g.ids.includes(id));
     if (joined.length) {

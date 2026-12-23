@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { badge, comboName, combos, groupKey, memberLetters, groups, merge, owed, parseData, put, queue, serialize, suggest, tempStats, toCsv, validRecord } from '../js/core.js';
+import { badge, comboName, combos, groupKey, memberLetters, groups, merge, owed, parseData, put, queue, serialize, suggest, tempStats, toCsv, validRecord, zscQueue } from '../js/core.js';
 import { checkRepo, syncOnce } from '../js/sync.js';
 
 const member = (id, name, order, active = true) => ({ id, type: 'member', name, active, order });
@@ -178,6 +178,19 @@ test('a trip to Zyed Sports City is kept with the day and moves no rotation', ()
   assert.match(toCsv(trip(true)), /To Zyed Sports City · late$/);
   assert.throws(() => parseData(serialize(trip('d'))), /damaged/);
   assert.throws(() => parseData(serialize(record(team(), { ...day('2026-12-07', [], null), zsc: true }))), /damaged/);
+});
+
+test('fixed members take turns to drive to Zyed Sports City, separately in each combo', () => {
+  let r = record(team(), { ...member('t', 'T', 4), temp: true }, { ...member('u', 'U', 5), temp: true });
+  const zsc = (present, date) => zscQueue(r, present, date).map(s => s.id);
+  assert.deepEqual(zsc(['a', 'b', 'c', 't']), ['a', 'b', 'c']);
+  r = record(r, { ...day('2026-04-01', ['a', 'b', 'c', 't'], 't'), zsc: 'a' }, { ...day('2026-04-02', ['a', 'b', 'c', 't'], 't'), zsc: 'b' },
+    { ...day('2026-04-03', ['a', 'b', 'c', 't'], 't'), zsc: 't' }, { ...day('2026-04-06', ['a', 'b', 'c', 't'], 't'), zsc: true });
+  assert.deepEqual(zsc(['t', 'c', 'b', 'a']), ['c', 'a', 'b']); // a temporary member or no name moves nobody
+  assert.deepEqual(zsc(['a', 'b', 'c', 't'], '2026-04-02'), ['b', 'c', 'a']); // as it was that day
+  assert.deepEqual(zsc(['a', 'b', 'c', 'u']), ['a', 'b', 'c']); // another temporary member: another combo, its own order
+  assert.deepEqual(zsc(['a', 'b', 't']), ['a', 'b']);
+  assert.deepEqual(next(r, ['a', 'b', 'c'], '2026-12-07'), ['a', 'b', 'c']);
 });
 
 test('days are filtered by group, holiday or no car pool, and export only those', async () => {

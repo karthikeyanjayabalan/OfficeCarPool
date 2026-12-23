@@ -148,6 +148,21 @@ export function queue(records, present, date = '9999-12-31') {
   return [...stats.values()].sort((a, b) => a.last.localeCompare(b.last) || a.rank - b.rank);
 }
 
+// Who drives to Zyed Sports City next when a temporary member drives the car pool: the fixed members
+// who are in, whoever went longest ago first. Each exact combo, temporary members included, keeps its own order.
+// Separate from the driving rotation, and not limited to FIXED_FROM.
+export function zscQueue(records, present, date = '9999-12-31') {
+  const ids = groupOf(records, present).filter(id => !records[id]?.temp);
+  const stats = new Map(ids.map((id, rank) => [id, { id, rank, last: '', turns: 0 }]));
+  for (const d of days(records)) {
+    const s = stats.get(d.zsc);
+    if (!s || d.date >= date || groupKey(d.present) !== groupKey(present)) continue;
+    s.turns++;
+    if (d.date > s.last) s.last = d.date;
+  }
+  return [...stats.values()].sort((a, b) => a.last.localeCompare(b.last) || a.rank - b.rank);
+}
+
 // A swap is when someone drives out of turn. Until a person has driven in a group, the order
 // among people who have not is only joining order, so their first drive is never a swap.
 export function isSwap(q, driver) {

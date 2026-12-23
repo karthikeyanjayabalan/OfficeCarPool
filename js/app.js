@@ -501,17 +501,18 @@ $('#export').onclick = () => {
 };
 
 /* ---------- table view ---------- */
-// One row per weekday of the chosen month, oldest first, like a spreadsheet. Weekdays not entered show as Yet to fill.
+// One row per weekday of the chosen month or year, oldest first, like a spreadsheet. Weekdays not entered show as Yet to fill.
 const TABLE_KEY = 'carpool:table-month';
 let tableCombo = 'all';
-let tableMonth = localStorage.getItem(TABLE_KEY) || '';
+let tableMonth = localStorage.getItem(TABLE_KEY) || ''; // '2026-12', or '2026' for all its months
 function renderTable() {
   const entered = days(records);
   const all = [...entered, ...missedDays()];
   const opts = months(all);
-  if (!opts.some(([ym]) => ym === tableMonth)) tableMonth = months(entered)[0]?.[0] ?? opts[0]?.[0] ?? '';
+  const years = [...new Set(opts.map(([ym]) => ym.slice(0, 4)))];
+  if (!years.includes(tableMonth) && !opts.some(([ym]) => ym === tableMonth)) tableMonth = months(entered)[0]?.[0] ?? opts[0]?.[0] ?? '';
   const filled = ym => entered.filter(d => d.date.startsWith(ym)).length;
-  $('#table-month').replaceChildren(...opts.map(([ym, n]) => new Option(`${monthName(ym)} (${filled(ym)} of ${n})`, ym, false, ym === tableMonth)));
+  $('#table-month').replaceChildren(...years.map(y => new Option(`All months (${y})`, y, false, y === tableMonth)), ...opts.map(([ym, n]) => new Option(`${monthName(ym)} (${filled(ym)} of ${n})`, ym, false, ym === tableMonth)));
   const inTable = all.filter(d => d.date.startsWith(tableMonth)).sort((a, b) => a.date.localeCompare(b.date));
   tableCombo = fillComboFilter($('#table-combo'), inTable, tableCombo);
   const list = inTable.filter(d => hasCombo(d, tableCombo));

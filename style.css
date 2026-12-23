@@ -126,7 +126,8 @@ dialog label input { width: 100%; font-size: 16px; }
 #day-table td:nth-child(1), #day-table td:nth-child(3), #day-table td:nth-child(5) { white-space: nowrap; }
 #day-table abbr { text-decoration: none; }
 #day-table .column-filters th { padding: 0 .35rem .5rem; }
-.column-filters select, .column-filters input { width: 100%; min-width: 9rem; padding: .3rem .5rem; font-weight: 400; font-size: 16px; }
+.column-filters select, .column-filters input { width: 100%; min-width: 6.5rem; padding: .3rem .5rem; font-weight: 400; font-size: 16px; }
+@media (max-width: 999px) { .column-filters select { min-width: 9rem; } }
 @media (min-width: 1000px) { .table-wrap { margin-inline: -8rem; } }
 #day-table td:last-child { min-width: 12rem; }
 #day-table tbody tr { cursor: pointer; }

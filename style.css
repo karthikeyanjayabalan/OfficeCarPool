@@ -123,8 +123,9 @@ dialog label input { width: 100%; font-size: 16px; }
 #day-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 #day-table th, #day-table td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 #day-table th { position: sticky; top: 0; background: var(--track); font-weight: 600; white-space: nowrap; }
-#day-table td:nth-child(-n+3), #day-table td:nth-child(5) { white-space: nowrap; }
+#day-table td:nth-child(1), #day-table td:nth-child(3), #day-table td:nth-child(5) { white-space: nowrap; }
 #day-table abbr { text-decoration: none; }
+@media (min-width: 1000px) { .table-wrap { margin-inline: -8rem; } }
 #day-table td:last-child { min-width: 12rem; }
 #day-table tbody tr { cursor: pointer; }
 #day-table tbody tr:hover, #day-table tbody tr:focus { background: var(--track); outline: none; }
